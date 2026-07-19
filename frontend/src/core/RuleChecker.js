@@ -69,6 +69,22 @@ export class RuleChecker {
     return gangTiles;
   }
 
+  /** 碰牌后自摸到第四张时，可将该碰升级为补杠；杠后仍须听牌。 */
+  static canBuGang(handTiles, exposedGroups, wangTile) {
+    const results = [];
+    (exposedGroups || []).forEach((group, groupIndex) => {
+      if (group.type !== 'peng' || !group.tiles?.length) return;
+      const tile = group.tiles[0];
+      if (!handTiles.includes(tile)) return;
+      const remaining = [...handTiles];
+      remaining.splice(remaining.indexOf(tile), 1);
+      if (remaining.length % 3 === 1 && RuleChecker.isTing(remaining, wangTile)) {
+        results.push({ tile, groupIndex });
+      }
+    });
+    return results;
+  }
+
   /**
    * 判断当前手牌是否【听牌】（差任意一张牌就能胡）
    *

@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { GameRoom } from '../GameRoom.js';
+import { RuleChecker } from '../game/RuleChecker.js';
+
+const makeRoom = () => {
+  const messages = [[], [], [], []];
+  const room = new GameRoom('INTEGRITY', () => {}, { gangDrawCount: 1, zhaNiao: false });
+  room.players = messages.map((queue, index) => ({
+    name: `P${index}`, avatar: '', score: 0, ready: false, connected: true,
+    ws: { readyState: 1, send: data => queue.push(JSON.parse(data)) },
+  }));
+  room.state = 'PLAYING';
+  room.wallTiles = Array.from({ length: 108 }, (_, index) => 11 + (index % 9));
+  room.deckRemaining = 108;
+  room.drawCursor = 0;
+  room.hands = [[], [], [], []];
+  room.exposed = [[], [], [], []];
+  return { room, messages };
+};
+
+{
+  const { room } = makeRoom();
+  room.wallTiles = [null, 12, null, 13];
+  room.drawCursor = 0;
+  room.deckRemaining = 2;
+  assert.equal(room.physicalDraw(), 12, '普通摸牌必须跳过杠后留下的空位');
+  assert.equal(room.deckRemaining, 1);
+}
+
+{
+  const { room } = makeRoom();
+  room.currentPlayerIndex = 0;
+  room.wangTile = 39;
+  room.hands[0] = [11, 12, 13, 21, 22, 23, 31, 32, 33, 25, 19];
+  room.exposed[0] = [{ type: 'peng', tiles: [19, 19, 19] }];
+  const options = RuleChecker.canBuGang(room.hands[0], room.exposed[0], room.wangTile);
+  assert.equal(options.length, 1, '碰牌后摸到第四张且杠后听牌时应识别补杠');
+  room.handleAction(0, 'gang');
+  assert.equal(room.exposed[0][0].type, 'bugang', '补杠应升级原碰牌，而不是新建一组副露');
+  assert.equal(room.exposed[0][0].tiles.length, 4);
+  assert.equal(room.hands[0].includes(19), false, '补杠牌应从手牌移出');
+  assert.ok(room.pendingGangDraw, '补杠后必须进入杠后开牌流程');
+  clearTimeout(room.pendingGangDraw.timeoutId);
+}
+
+{
+  const { room } = makeRoom();
+  room.currentPlayerIndex = 0;
+  room.wangTile = 39;
+  room.hands[0] = [11, 12, 13, 21, 22, 23, 31, 32, 33, 28, 25];
+  room.exposed[0] = [{ type: 'peng', tiles: [25, 25, 25] }];
+  room.hands[1] = [11, 12, 13, 21, 22, 23, 31, 32, 33, 24, 26, 28, 28];
+  room.handleAction(0, 'gang');
+  assert.ok(room.pendingActions?.robGang, '有人可胡补杠牌时应进入抢杠响应流程');
+  room.handleAction(1, 'hu');
+  assert.equal(room.state, 'SETTLEMENT', '合法抢杠胡应结束本局');
+  assert.equal(room.winTile, 25);
+}
+
+{
+  const { room } = makeRoom();
+  room.lastDiscard = { tile: 11, fromPlayer: 0 };
+  room.pendingActions = {
+    actions: { hu: [], gang: [], peng: [1], chi: null },
+    actionResponded: 0,
+    actionResults: [],
+    responderCount: 2,
+    eligiblePlayers: new Set([1, 2]),
+    respondedPlayers: new Set(),
+    timeoutId: null,
+  };
+  room.handleAction(1, 'peng');
+  room.handleAction(1, 'peng');
+  assert.equal(room.pendingActions.actionResponded, 1, '同一玩家重复点击只能计为一次响应');
+  assert.equal(room.pendingActions.actionResults.length, 1);
+}
+
+console.log('action-integrity.test: ok');

@@ -230,7 +230,7 @@
         <div class="round-badge" v-show="gameState.gamePhase === 'PLAYING'">第 {{ gameState.roundNumber }}/{{ gameMode === 'multi' ? roomOptions.roundCount : 16 }} 局</div>
 
         <div class="center-area" v-show="gameState.gamePhase === 'PLAYING'">
-          <div class="dice-circle">
+          <div class="dice-circle" :class="{ 'dice-rolling': diceRolling }">
             <img :src="getImg(`dice/${gameState.dice[0]}.png`)" class="dice" />
             <img :src="getImg(`dice/${gameState.dice[1]}.png`)" class="dice" />
           </div>
@@ -256,7 +256,7 @@
         <!-- 杠后开牌：当前玩家从候选牌中选择可胡牌，或放弃传给下家 -->
         <div class="gang-draw-overlay" v-if="gangDrawChoice.active">
           <div class="gang-draw-dialog">
-            <div class="gang-draw-kicker">{{ gangDrawChoice.gangType === 'angang' ? '暗杠' : '明杠' }} · 第 {{ gangDrawChoice.position }} 位选择</div>
+            <div class="gang-draw-kicker">{{ gangDrawChoice.gangType === 'angang' ? '暗杠' : gangDrawChoice.gangType === 'bugang' ? '补杠' : '明杠' }} · 第 {{ gangDrawChoice.position }} 位选择</div>
             <h3>杠后开牌</h3>
             <p>骰子 {{ gangDrawChoice.dice[0] }} + {{ gangDrawChoice.dice[1] }}，请选择能胡的一张牌</p>
             <div class="gang-choice-tiles">
@@ -603,6 +603,34 @@ const multiState = reactive({
 const roomOptions = reactive({ zhaNiao: true, gangDrawCount: 1, dealerMode: 'winner', roundCount: 16 });
 const gangDrawChoice = reactive({ active: false, tiles: [], choices: [], dice: [1, 1], gangType: '', position: 1 });
 const gangDrawWaiting = reactive({ active: false, currentPlayer: -1, tiles: [] });
+const diceRolling = ref(false);
+let diceAnimationTimer = null;
+let lastGangDiceAnimationId = null;
+const animateDice = (finalDice, attempts = 1, onDone = null) => {
+  clearInterval(diceAnimationTimer);
+  diceRolling.value = true;
+  const duration = Math.min(1400, 650 + Math.max(0, attempts - 1) * 140);
+  const startedAt = Date.now();
+  diceAnimationTimer = setInterval(() => {
+    gameState.dice = [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1];
+    if (Date.now() - startedAt >= duration) {
+      clearInterval(diceAnimationTimer);
+      diceAnimationTimer = null;
+      gameState.dice = [...finalDice];
+      diceRolling.value = false;
+      onDone?.();
+    }
+  }, 75);
+};
+const animateGangDiceOnce = (msg) => {
+  const id = msg.gangDrawId ?? `${msg.dice?.join('-')}:${msg.tiles?.join('-')}`;
+  if (id === lastGangDiceAnimationId) {
+    gameState.dice = msg.dice || gameState.dice;
+    return;
+  }
+  lastGangDiceAnimationId = id;
+  animateDice(msg.dice || gameState.dice, msg.rollAttempts || 1);
+};
 const dragIndex = ref(-1);    // 正在被拖拽的牌的索引
 const dragOverIndex = ref(-1); // 拖拽悬停的目标索引
 
@@ -782,6 +810,24 @@ const actionState = reactive({
   isWaiting: false, targetTile: null, sourceIndex: -1,
   canChi: false, chiCombinations: [], canPeng: false, canGang: false, canHu: false
 });
+
+const clearActionState = () => {
+  actionState.isWaiting = false;
+  actionState.targetTile = null;
+  actionState.sourceIndex = -1;
+  actionState.canChi = false;
+  actionState.chiCombinations = [];
+  actionState.canPeng = false;
+  actionState.canGang = false;
+  actionState.canHu = false;
+};
+const getSelfGangOptions = (playerIndex, hand) => [
+  ...RuleChecker.canBuGang(hand, gameState.exposed[playerIndex] || [], gameState.wangTile)
+    .map(option => ({ ...option, type: 'bugang' })),
+  ...RuleChecker.canAnGang(hand, gameState.wangTile)
+    .map(tile => ({ tile, type: 'angang', groupIndex: -1 })),
+];
+const canSelfGang = (playerIndex, hand) => getSelfGangOptions(playerIndex, hand).length > 0;
 
 // 托管模式：自动出牌
 const tuoguan = ref(false);
@@ -1380,13 +1426,14 @@ const setupNetworkListeners = () => {
 
   on('game_start', (msg) => {
     gameState.gamePhase = 'PLAYING';
+    lastGangDiceAnimationId = null;
     roundStartScores = gameState.players.map(player => player.score);
     roundScoreChanges.value = [0, 0, 0, 0];
     roundOutcomeText.value = '';
     gameState.discards = [];
     gameState.exposed = [[], [], [], []];
     gameState.handTiles = msg.hand;
-    actionState.canGang = RuleChecker.canAnGang(gameState.handTiles, msg.wangTile).length > 0;
+    actionState.canGang = canSelfGang(netState.playerIndex, gameState.handTiles);
     gameState.wangTile = msg.wangTile;
     gameState.diTile = msg.diTile;
     gameState.diIndex = msg.diIndex;
@@ -1434,8 +1481,14 @@ const setupNetworkListeners = () => {
         // 计数差集（处理重复牌）
         const count = (arr) => { const m = {}; arr.forEach(v => m[v] = (m[v]||0)+1); return m; };
         const oldCount = count(oldTiles), srvCount = count(srv);
-        const added = srv.filter(v => (srvCount[v]||0) > (oldCount[v]||0));
-        const removed = oldTiles.filter(v => (oldCount[v]||0) > (srvCount[v]||0));
+        const added = [];
+        const removed = [];
+        Object.keys(srvCount).forEach(key => {
+          for (let i = 0; i < srvCount[key] - (oldCount[key] || 0); i++) added.push(Number(key));
+        });
+        Object.keys(oldCount).forEach(key => {
+          for (let i = 0; i < oldCount[key] - (srvCount[key] || 0); i++) removed.push(Number(key));
+        });
         // 移除旧牌（每次只删一个实例）
         let merged = [...oldTiles];
         removed.forEach(v => { const i = merged.indexOf(v); if (i >= 0) merged.splice(i, 1); });
@@ -1450,12 +1503,13 @@ const setupNetworkListeners = () => {
   });
 
   on('your_turn', (msg) => {
+    clearActionState();
     gameState.currentPlayerIndex = msg.playerIndex ?? 0;
   });
 
   on('drew_tile', (msg) => {
     gameState.handTiles.push(msg.tile); // 放最右边，不排序
-    actionState.canGang = RuleChecker.canAnGang(gameState.handTiles, gameState.wangTile).length > 0;
+    actionState.canGang = canSelfGang(netState.playerIndex, gameState.handTiles);
   });
 
   on('can_zimo', (msg) => {
@@ -1478,7 +1532,7 @@ const setupNetworkListeners = () => {
   });
 
   on('waiting_action', (msg) => {
-    actionState.isWaiting = false;
+    clearActionState();
   });
 
   on('gang_draw_prompt', (msg) => {
@@ -1487,8 +1541,8 @@ const setupNetworkListeners = () => {
       dice: msg.dice || [1, 1], gangType: msg.gangType || '', position: msg.position || 1,
     });
     gangDrawWaiting.active = false;
-    gameState.dice = msg.dice || gameState.dice;
-    actionState.isWaiting = false;
+    animateGangDiceOnce(msg);
+    clearActionState();
   });
 
   on('waiting_gang_draw', (msg) => {
@@ -1496,8 +1550,8 @@ const setupNetworkListeners = () => {
     gangDrawWaiting.active = true;
     gangDrawWaiting.currentPlayer = msg.currentPlayer;
     gangDrawWaiting.tiles = msg.tiles || [];
-    gameState.dice = msg.dice || gameState.dice;
-    actionState.isWaiting = false;
+    animateGangDiceOnce(msg);
+    clearActionState();
   });
 
   // 多人确认进度
@@ -1643,6 +1697,8 @@ const startRound = () => {
   actionState.isWaiting = false;
   actionState.targetTile = null;
   actionState.canChi = actionState.canPeng = actionState.canGang = actionState.canHu = false;
+  singleInterceptQueue = [];
+  singleInterceptFallback = null;
 
   gameState.gamePhase = 'PLAYING';
   roundStartScores = gameState.players.map(player => player.score);
@@ -1727,12 +1783,59 @@ const startRound = () => {
 };
 
 const physicalDraw = () => {
-  // 地牌（扳王翻开的那张）也可被正常摸走，不再跳过
-  const tile = gameState.wallTiles[gameState.drawCursor];
-  gameState.wallTiles[gameState.drawCursor] = null;
-  gameState.drawCursor = (gameState.drawCursor + 1) % 108;
+  // 杠后开牌会在牌墙中留下空位，普通摸牌必须跳过这些空位。
+  for (let scanned = 0; scanned < gameState.wallTiles.length; scanned++) {
+    const index = gameState.drawCursor;
+    gameState.drawCursor = (gameState.drawCursor + 1) % gameState.wallTiles.length;
+    const tile = gameState.wallTiles[index];
+    if (tile == null) continue;
+    gameState.wallTiles[index] = null;
+    gameState.deckRemaining--;
+    return tile;
+  }
+  return null;
+};
+
+const finishSingleDrawRound = () => {
+  gameState.showdownHands = [
+    [...gameState.handTiles],
+    [...gameState.npcHands[1]],
+    [...gameState.npcHands[2]],
+    [...gameState.npcHands[3]],
+  ];
+  gameState.gamePhase = 'WAITING';
+  alert('🀄 牌山只剩4张，流局！本局无人胡牌。');
+};
+
+const startSingleGangReplacement = (playerIndex, gangType) => {
+  if (gameState.deckRemaining <= 4) { finishSingleDrawRound(); return; }
+  const remainingIndices = gameState.wallTiles
+    .map((tile, index) => tile != null ? index : -1)
+    .filter(index => index >= 0);
+  let d1 = 1; let d2 = 1; let offset = 1; let attempts = 0;
+  do {
+    attempts++;
+    d1 = Math.floor(Math.random() * 6) + 1;
+    d2 = Math.floor(Math.random() * 6) + 1;
+    offset = d1 + d2 - 1;
+  } while (offset >= remainingIndices.length && attempts < 100);
+  if (offset >= remainingIndices.length) { finishSingleDrawRound(); return; }
+  const wallIndex = remainingIndices[remainingIndices.length - 1 - offset];
+  const replacementTile = gameState.wallTiles[wallIndex];
+  gameState.wallTiles[wallIndex] = null;
   gameState.deckRemaining--;
-  return tile;
+  animateDice([d1, d2], attempts, () => {
+    if (gameState.gamePhase !== 'PLAYING') return;
+    if (playerIndex === 0) {
+      gameState.handTiles.push(replacementTile);
+      actionState.canGang = canSelfGang(0, gameState.handTiles);
+      actionState.canHu = HuCalculator.checkHu(gameState.handTiles, gameState.wangTile, gameState.diTile, false).canHu;
+    } else {
+      gameState.npcHands[playerIndex].push(replacementTile);
+      gameState.npcTileCounts[playerIndex] = gameState.npcHands[playerIndex].length;
+      setTimeout(() => npcPlayPhase(playerIndex), 350);
+    }
+  });
 };
 
 const isNewDrawnTile = (index) => index === gameState.handTiles.length - 1 && gameState.handTiles.length % 3 === 2;
@@ -1740,21 +1843,14 @@ const isNewDrawnTile = (index) => index === gameState.handTiles.length - 1 && ga
 const drawTile = (playerIndex) => {
   if (gameMode.value === 'multi') return; // 联机模式由服务器控制
   if (gameState.deckRemaining <= 4) {
-    // 还剩2叠(4张)时流局
-    gameState.showdownHands = [
-      [...gameState.handTiles],
-      [...gameState.npcHands[1]],
-      [...gameState.npcHands[2]],
-      [...gameState.npcHands[3]],
-    ];
-    gameState.gamePhase = 'WAITING';
-    alert("🀄 牌山只剩4张，流局！本局无人胡牌。");
+    finishSingleDrawRound();
     return;
   }
   const newTile = physicalDraw();
+  if (newTile == null) { finishSingleDrawRound(); return; }
   if (playerIndex === 0) {
     gameState.handTiles.push(newTile);
-    actionState.canGang = RuleChecker.canAnGang(gameState.handTiles, gameState.wangTile).length > 0;
+    actionState.canGang = canSelfGang(0, gameState.handTiles);
   } else {
     gameState.npcHands[playerIndex].push(newTile);
     gameState.npcTileCounts[playerIndex] = gameState.npcHands[playerIndex].length;
@@ -1906,15 +2002,70 @@ const playTile = (index) => {
   }
 };
 
+const executeSingleSelfGang = (playerIndex, option) => {
+  const hand = playerIndex === 0 ? gameState.handTiles : gameState.npcHands[playerIndex];
+  if (!option || gameState.currentPlayerIndex !== playerIndex) return false;
+  const completeGang = () => {
+    const tileIndex = hand.indexOf(option.tile);
+    if (option.type === 'bugang') {
+      if (tileIndex < 0 || gameState.exposed[playerIndex]?.[option.groupIndex]?.type !== 'peng') return false;
+      hand.splice(tileIndex, 1);
+      if (playerIndex === 0) handTileIds.splice(tileIndex, 1);
+      const group = gameState.exposed[playerIndex][option.groupIndex];
+      group.type = 'bugang';
+      group.tiles.push(option.tile);
+    } else {
+      for (let i = 0; i < 4; i++) {
+        const tileIndex = hand.indexOf(option.tile);
+        if (tileIndex < 0) return false;
+        hand.splice(tileIndex, 1);
+        if (playerIndex === 0) handTileIds.splice(tileIndex, 1);
+      }
+      gameState.exposed[playerIndex].push({ type: 'angang', tiles: [option.tile, option.tile, option.tile, option.tile] });
+    }
+    gameState.npcTileCounts[playerIndex] = hand.length;
+    clearActionState();
+    singleInterceptQueue = [];
+    singleInterceptFallback = null;
+    speak(option.type === 'angang' ? 'angang' : 'minggang');
+    startSingleGangReplacement(playerIndex, option.type);
+    return true;
+  };
+
+  if (option.type === 'bugang') {
+    const robbers = checkRobGang(playerIndex, option.tile);
+    if (robbers.length > 0) {
+      singleInterceptQueue = robbers.map(robber => ({
+        player: robber.player, action: 'hu', targetTile: option.tile, sourceIndex: playerIndex,
+      }));
+      singleInterceptFallback = completeGang;
+      clearActionState();
+      resolveNextSingleIntercept();
+      return true;
+    }
+  }
+  return completeGang();
+};
+
 const npcPlayPhase = (playerIndex) => {
   let hand = gameState.npcHands[playerIndex];
+  if (gameState.gamePhase !== 'PLAYING' || gameState.currentPlayerIndex !== playerIndex || !hand.length) return;
+  if (hand.length % 3 === 2) {
+    const huResult = HuCalculator.checkHu(hand, gameState.wangTile, gameState.diTile, false);
+    if (huResult.canHu) {
+      finalizeHu(playerIndex, huResult, true, -1, hand[hand.length - 1]);
+      return;
+    }
+    const gangOption = getSelfGangOptions(playerIndex, hand)[0];
+    if (gangOption && executeSingleSelfGang(playerIndex, gangOption)) return;
+  }
   // 使用AI策略选择要打出的牌
   const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[playerIndex], gameState.discards, gameState.deckRemaining);
-  const tileToPlay = strategy.chooseDiscard();
+  let tileToPlay = strategy.chooseDiscard();
   if (tileToPlay === null) {
-    // fallback: random
-    hand.splice(Math.floor(Math.random() * hand.length), 1)[0];
-    gameState.discards.push({ value: tileToPlay || hand[0] });
+    const fallbackIndex = Math.floor(Math.random() * hand.length);
+    tileToPlay = hand.splice(fallbackIndex, 1)[0];
+    gameState.discards.push({ value: tileToPlay });
   } else {
     hand.splice(hand.indexOf(tileToPlay), 1);
     gameState.discards.push({ value: tileToPlay });
@@ -1932,6 +2083,7 @@ const npcPlayPhase = (playerIndex) => {
 const handleTileDiscarded = (sourceIndex, targetTile) => {
   if (gameMode.value === 'multi') return; // 联机模式由服务器处理
   let intercepts = { hu: [], gang: [], peng: [], chi: [] };
+  singleInterceptFallback = null;
   actionState.chiCombinations = [];
 
   for(let i=1; i<=3; i++) {
@@ -1961,9 +2113,19 @@ const handleTileDiscarded = (sourceIndex, targetTile) => {
 };
 
 let singleInterceptQueue = [];
+let singleInterceptFallback = null;
 const resolveNextSingleIntercept = () => {
   const candidate = singleInterceptQueue.shift();
-  if (!candidate) { nextTurn(); return; }
+  if (!candidate) {
+    if (singleInterceptFallback) {
+      const fallback = singleInterceptFallback;
+      singleInterceptFallback = null;
+      fallback();
+    } else {
+      nextTurn();
+    }
+    return;
+  }
   const { player, action, targetTile, sourceIndex } = candidate;
   if (player === 0) {
     promptPlayerAction(sourceIndex, targetTile, {
@@ -1993,17 +2155,6 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
        speak('hu');
        finalizeHu(npcIndex, scoreRes, false, discarderIndex >= 0 ? discarderIndex : npcIndex, targetTile);
     } else if (actionType === 'gang') {
-       // 【抢杠检测】NPC明杠前检查是否有人能胡
-       const robbers = checkRobGang(npcIndex, targetTile);
-       if (robbers.length > 0) {
-         const robber = robbers[0];
-         const robberName = robber.player === 0 ? '你' : gameState.players[robber.player].name;
-         gameState.players[npcIndex].score -= robber.score;
-         gameState.players[robber.player].score += robber.score;
-         gameState.gamePhase = 'WAITING';
-         alert(`【抢杠！】${robberName} 抢杠胡了！(${robber.type}) 得 ${robber.score} 分！\n${gameState.players[npcIndex].name}(杠牌者)赔 ${robber.score} 分。`);
-         return;
-       }
        for(let i=0; i<3; i++) hand.splice(hand.indexOf(targetTile), 1);
        gameState.discards.pop();
        gameState.exposed[npcIndex].push({ type: 'minggang', tiles: [targetTile, targetTile, targetTile, targetTile] });
@@ -2011,7 +2162,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
        gameState.currentPlayerIndex = npcIndex;
        singleInterceptQueue = [];
        speak('gang');
-       setTimeout(() => npcPlayPhase(npcIndex), 800);
+       startSingleGangReplacement(npcIndex, 'minggang');
     } else if (actionType === 'peng') {
        // 使用AI策略决定是否碰
        const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[npcIndex], gameState.discards, gameState.deckRemaining);
@@ -2046,9 +2197,9 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
 const handlePeng = () => {
   if (!actionState.canPeng) return;
   const target = actionState.targetTile;
+  clearActionState();
   if (gameMode.value === 'multi') {
     multiAction('peng');
-    actionState.isWaiting = false;
     return;
   }
   for(let i=0; i<2; i++) {
@@ -2059,7 +2210,7 @@ const handlePeng = () => {
   gameState.discards.pop();
   gameState.exposed[0].push({ type: 'peng', tiles: [target, target, target] });
   singleInterceptQueue = [];
-  actionState.isWaiting = false;
+  singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
   speak('peng');
 };
@@ -2071,12 +2222,13 @@ const handleChi = () => {
 };
 
 const handleChiWithCombo = (combo) => {
+  if (!actionState.canChi || !combo) return;
+  const target = actionState.targetTile;
+  clearActionState();
   if (gameMode.value === 'multi') {
     multiAction('chi', combo);
-    actionState.isWaiting = false;
     return;
   }
-  const target = actionState.targetTile;
   combo.forEach(t => {
     const idx = gameState.handTiles.indexOf(t);
     gameState.handTiles.splice(idx, 1);
@@ -2085,8 +2237,7 @@ const handleChiWithCombo = (combo) => {
   gameState.discards.pop();
   gameState.exposed[0].push({ type: 'chi', tiles: [combo[0], target, combo[1]].sort((a,b)=>a-b) });
   singleInterceptQueue = [];
-  actionState.isWaiting = false;
-  actionState.canChi = false;
+  singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
   speak('chi');
 };
@@ -2106,49 +2257,35 @@ const checkRobGang = (gangPlayerIndex, gangTile) => {
 
 const handleGang = () => {
   if (!actionState.canGang) return;
+  const isDiscardGang = actionState.isWaiting && actionState.targetTile != null;
+  const targetTile = actionState.targetTile;
+  clearActionState();
   if (gameMode.value === 'multi') {
     multiAction('gang');
-    actionState.isWaiting = false;
     return;
   }
-  let gangTile = null; let type = '';
-  if (actionState.isWaiting && actionState.targetTile) {
-    gangTile = actionState.targetTile; type = 'minggang';
-
-    // 【抢杠检测】明杠前检查是否有人能胡此牌
-    const robbers = checkRobGang(0, gangTile);
-    if (robbers.length > 0) {
-      // 有人抢杠！杠牌者全赔给抢杠者
-      const robber = robbers[0]; // 按逆时针优先
-      const robberName = robber.player === 0 ? '我' : gameState.players[robber.player].name;
-      gameState.players[0].score -= robber.score;
-      gameState.players[robber.player].score += robber.score;
-      actionState.isWaiting = false;
-      actionState.canGang = false;
-      gameState.gamePhase = 'WAITING';
-      alert(`【抢杠！】${robberName} 抢杠胡了！(${robber.type}) 得 ${robber.score} 分！\n你(杠牌者)赔 ${robber.score} 分。`);
-      return;
+  if (isDiscardGang) {
+    for (let i = 0; i < 3; i++) {
+      const index = gameState.handTiles.indexOf(targetTile);
+      if (index < 0) return;
+      gameState.handTiles.splice(index, 1);
+      handTileIds.splice(index, 1);
     }
-
-    for(let i=0; i<3; i++) gameState.handTiles.splice(gameState.handTiles.indexOf(gangTile), 1);
     gameState.discards.pop();
-    gameState.exposed[0].push({ type, tiles: [gangTile, gangTile, gangTile, gangTile] });
-  } else {
-    const gangTiles = RuleChecker.canAnGang(gameState.handTiles, gameState.wangTile); gangTile = gangTiles[0]; type = 'angang';
-    for(let i=0; i<4; i++) gameState.handTiles.splice(gameState.handTiles.indexOf(gangTile), 1);
-    gameState.exposed[0].push({ type, tiles: [gangTile, gangTile, gangTile, gangTile] });
+    gameState.exposed[0].push({ type: 'minggang', tiles: [targetTile, targetTile, targetTile, targetTile] });
+    gameState.currentPlayerIndex = 0;
+    singleInterceptQueue = [];
+    singleInterceptFallback = null;
+    speak('minggang');
+    startSingleGangReplacement(0, 'minggang');
+    return;
   }
-  actionState.isWaiting = false;
-  gameState.currentPlayerIndex = 0;
-  singleInterceptQueue = [];
-  speak(type === 'angang' ? 'angang' : 'minggang');
-  alert(`触发${type === 'angang' ? '暗杠' : '明杠'}！\n重新掷骰子摸牌。`);
-  drawTile(0);
+  executeSingleSelfGang(0, getSelfGangOptions(0, gameState.handTiles)[0]);
 };
 
 const passAction = () => {
-  actionState.isWaiting = false;
-  actionState.canChi = actionState.canPeng = actionState.canGang = actionState.canHu = false;
+  if (!actionState.isWaiting) return;
+  clearActionState();
   if (gameMode.value === 'multi') { multiPass(); return; }
   resolveNextSingleIntercept();
 };
@@ -2260,6 +2397,7 @@ const handleZhaHu = (playerIndex) => {
   roundScoreChanges.value = gameState.players.map((player, index) => player.score - roundStartScores[index]);
   roundOutcomeText.value = `⚠ ${gameState.players[playerIndex].name} 诈胡，每家赔 ${penaltyPerPlayer} 分`;
   singleInterceptQueue = [];
+  singleInterceptFallback = null;
   actionState.isWaiting = false;
   gameState.gamePhase = 'WAITING';
 };
@@ -2300,6 +2438,7 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
   roundOutcomeText.value = '';
   lastWinTile.value = winTile;
   lastWinWasDiscard.value = !isSelfDraw;
+  singleInterceptFallback = null;
   roundScoreChanges.value = gameState.players.map((player, index) => player.score - roundStartScores[index]);
   settlement.active = false;
   gameState.pendingDiHuChoice = null;
@@ -2310,8 +2449,8 @@ const handleHu = () => {
   if (!actionState.canHu && !(isMyTurn() && gameState.handTiles.length % 3 === 2)) return;
 
   if (gameMode.value === 'multi') {
+    clearActionState();
     multiAction('hu');
-    actionState.isWaiting = false;
     return;
   }
 
@@ -2323,8 +2462,8 @@ const handleHu = () => {
   // 地胡带拖选择中...
   if (gameState.pendingDiHuChoice) return;
 
+  clearActionState();
   executePlayerHu(handToCheck, isSelfDraw, discarderIndex);
-  actionState.isWaiting = false;
 };
 
 // 地胡带拖：用户选择直接胡
@@ -2664,6 +2803,12 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .center-area { position: absolute; top: 52%; left: 50%; transform: translate(-50%, -50%); width: 340px; height: 230px; z-index: 2; }
 .dice-circle { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 64px; height: 64px; border: 2px solid rgba(255, 215, 0, 0.6); border-radius: 50%; display: flex; justify-content: center; align-items: center; gap: 4px; background: rgba(0,0,0,0.4); z-index: 10; }
 .dice { width: 18px; height: 18px; }
+.dice-circle.dice-rolling { animation: dice-cup-shake .16s ease-in-out infinite alternate; box-shadow: 0 0 22px rgba(237,206,135,.55); }
+.dice-circle.dice-rolling .dice:first-child { animation: dice-spin-left .3s linear infinite; }
+.dice-circle.dice-rolling .dice:last-child { animation: dice-spin-right .27s linear infinite; }
+@keyframes dice-cup-shake { from { transform: translate(-50%, -50%) rotate(-4deg) scale(.96); } to { transform: translate(-50%, -50%) rotate(4deg) scale(1.04); } }
+@keyframes dice-spin-left { to { transform: rotate(360deg); } }
+@keyframes dice-spin-right { to { transform: rotate(-360deg); } }
 
 /* 扎鸟展示 */
 .zha-niao-display { position: absolute; top: 5px; right: -40px; z-index: 10; display: flex; flex-direction: column; align-items: center; }

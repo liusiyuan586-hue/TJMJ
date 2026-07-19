@@ -25,6 +25,7 @@ export class GameRoom {
     this.lastHuResult = null;
     this.gangFlowerPlayer = -1;
     this.pendingGangDraw = null;
+    this.gangDrawSerial = 0;
 
     // 游戏运行时状态
     this.wallTiles = [];
@@ -207,12 +208,17 @@ export class GameRoom {
   }
 
   physicalDraw() {
-    // 地牌（扳王翻开的那张）也可被正常摸走，不再跳过
-    const tile = this.wallTiles[this.drawCursor];
-    this.wallTiles[this.drawCursor] = null;
-    this.drawCursor = (this.drawCursor + 1) % 108;
-    this.deckRemaining--;
-    return tile;
+    // 杠后开牌会留下空位；普通摸牌必须跳过空位，不能把 null 加进手牌。
+    for (let scanned = 0; scanned < this.wallTiles.length; scanned++) {
+      const index = this.drawCursor;
+      this.drawCursor = (this.drawCursor + 1) % this.wallTiles.length;
+      const tile = this.wallTiles[index];
+      if (tile == null) continue;
+      this.wallTiles[index] = null;
+      this.deckRemaining--;
+      return tile;
+    }
+    return null;
   }
 
   // === 玩家操作 ===
@@ -222,6 +228,7 @@ export class GameRoom {
     if (this.pendingActions || this.pendingGangDraw) { console.log('[服务器] 有待处理动作!'); return; }
 
     const hand = this.hands[playerIndex];
+    if (hand.length % 3 !== 2) { console.log('[服务器] 当前手牌数量不允许出牌'); return; }
     const idx = hand.indexOf(tile);
     console.log(`[服务器] hand中查找${tile}: idx=${idx}, hand前5=[${hand.slice(0,5)}]`);
     if (idx === -1) { console.log('[服务器] 手牌中找不到该牌!'); return; }
@@ -238,6 +245,8 @@ export class GameRoom {
 
   handleDraw(playerIndex) {
     if (playerIndex !== this.currentPlayerIndex) return;
+    if (this.pendingActions || this.pendingGangDraw) return;
+    if (this.hands[playerIndex].length % 3 !== 1) return;
     if (this.deckRemaining <= 4) {
       this.endRound(-1); // 流局
       return;
@@ -259,12 +268,22 @@ export class GameRoom {
       if (this.pendingGangDraw) { this.sendTo(playerIndex, { type: 'error', message: '请先完成开杠选牌' }); return; }
       console.log(`[服务器] handleAction: p${playerIndex} ${actionType} combo=${combo} pending=${!!this.pendingActions}`);
       const pa = this.pendingActions;
+      if (pa?.respondedPlayers?.has(playerIndex)) {
+        this.sendTo(playerIndex, { type: 'error', message: '本次操作已经提交，请勿重复点击' });
+        return;
+      }
 
       // 胡牌始终由服务端按真实手牌复核；非法胡牌直接按诈胡结算。
       if (actionType === 'hu') {
-        const isDiscardHu = !!(pa && this.lastDiscard);
-        const handToCheck = isDiscardHu
-          ? [...this.hands[playerIndex], this.lastDiscard.tile]
+        if (!pa && playerIndex !== this.currentPlayerIndex) {
+          this.sendTo(playerIndex, { type: 'error', message: '还没有轮到你胡牌' });
+          return;
+        }
+        const isRobGangHu = !!pa?.robGang;
+        const isDiscardHu = !!(pa && this.lastDiscard && !isRobGangHu);
+        const externalTile = isRobGangHu ? pa.robGang.tile : this.lastDiscard?.tile;
+        const handToCheck = (isDiscardHu || isRobGangHu)
+          ? [...this.hands[playerIndex], externalTile]
           : [...this.hands[playerIndex]];
         let huCheck = HuCalculator.checkHu(handToCheck, this.wangTile, this.diTile, false);
         if (huCheck.canDrag && combo === 'dihu_drag') {
@@ -272,34 +291,38 @@ export class GameRoom {
         } else if (huCheck.canDrag && combo === 'dihu_direct') {
           huCheck = { ...huCheck, type: '地胡', score: 6, canDrag: false };
         }
-        const wasPromptedForHu = !isDiscardHu || pa.actions.hu.includes(playerIndex);
-        const legalHu = huCheck.canHu && wasPromptedForHu && (!isDiscardHu || huCheck.canCatchCannon);
+        const wasPromptedForHu = !(isDiscardHu || isRobGangHu) || pa.actions.hu.includes(playerIndex);
+        const legalHu = huCheck.canHu && wasPromptedForHu && (isRobGangHu || !isDiscardHu || huCheck.canCatchCannon);
         if (!legalHu) {
           this.applyZhaHu(playerIndex);
           return;
         }
         this.lastHuResult = huCheck;
 
-        this.winTile = isDiscardHu
-          ? this.lastDiscard.tile
+        this.winTile = (isDiscardHu || isRobGangHu)
+          ? externalTile
           : this.hands[playerIndex][this.hands[playerIndex].length - 1];
-        this.winWasDiscard = isDiscardHu;
+        this.winWasDiscard = isDiscardHu || isRobGangHu;
         if (!pa) {
           this.endRound(playerIndex);
           return;
         }
-        pa.actionResponded++;
+        pa.respondedPlayers.add(playerIndex);
+        pa.actionResponded = pa.respondedPlayers.size;
         pa.actionResults.push({ player: playerIndex, action: 'hu', combo: null });
         if (pa.actionResponded >= pa.responderCount) this.resolveActions();
         return;
       }
 
       if (!pa && actionType === 'gang') {
-        const gangTiles = RuleChecker.canAnGang(this.hands[playerIndex], this.wangTile);
-        if (!gangTiles.length || playerIndex !== this.currentPlayerIndex) {
-          this.sendTo(playerIndex, { type: 'error', message: '当前不能暗杠' }); return;
+        if (playerIndex !== this.currentPlayerIndex) {
+          this.sendTo(playerIndex, { type: 'error', message: '当前不能杠牌' }); return;
         }
-        this.executeAnGang(playerIndex, gangTiles[0]);
+        const buGang = RuleChecker.canBuGang(this.hands[playerIndex], this.exposed[playerIndex], this.wangTile)[0];
+        if (buGang) { this.beginBuGang(playerIndex, buGang); return; }
+        const gangTile = RuleChecker.canAnGang(this.hands[playerIndex], this.wangTile)[0];
+        if (gangTile == null) { this.sendTo(playerIndex, { type: 'error', message: '当前不能杠牌' }); return; }
+        this.executeAnGang(playerIndex, gangTile);
         return;
       }
       if (!pa) {
@@ -311,7 +334,8 @@ export class GameRoom {
         : Array.isArray(pa.actions[actionType]) && pa.actions[actionType].includes(playerIndex);
       if (!allowed) { this.sendTo(playerIndex, { type: 'error', message: '无效操作' }); return; }
 
-      pa.actionResponded++;
+      pa.respondedPlayers.add(playerIndex);
+      pa.actionResponded = pa.respondedPlayers.size;
       pa.actionResults.push({ player: playerIndex, action: actionType, combo });
 
       // 等所有人回应后再结算
@@ -326,7 +350,9 @@ export class GameRoom {
   handlePass(playerIndex) {
     if (!this.pendingActions) return;
     const pa = this.pendingActions;
-    pa.actionResponded++;
+    if (!pa.eligiblePlayers?.has(playerIndex) || pa.respondedPlayers?.has(playerIndex)) return;
+    pa.respondedPlayers.add(playerIndex);
+    pa.actionResponded = pa.respondedPlayers.size;
     if (pa.actionResponded >= pa.responderCount) {
       this.resolveActions();
     }
@@ -375,12 +401,15 @@ export class GameRoom {
           this.resolveActions();
         } else {
           // 完全无人响应才跳过
-          this.pendingActions = null;
-          this.nextTurn();
+          this.resolveActions();
         }
       }
     }, 15000);
-    const pendingRef = { actions, actionResponded: 0, actionResults: [], responderCount, timeoutId };
+    const pendingRef = {
+      actions, actionResponded: 0, actionResults: [], responderCount, timeoutId,
+      eligiblePlayers: relevantPlayers,
+      respondedPlayers: new Set(),
+    };
     this.pendingActions = pendingRef;
 
     relevantPlayers.forEach(p => {
@@ -412,7 +441,7 @@ export class GameRoom {
     this.pendingActions = null;
 
     // 优先级：胡 > 杠 > 碰 > 吃；同级按距出牌者逆时针最近者优先，不能按网络到达顺序。
-    const discarder = this.lastDiscard?.fromPlayer ?? 0;
+    const discarder = pa.robGang?.playerIndex ?? this.lastDiscard?.fromPlayer ?? 0;
     const nearest = (results) => results.sort((a, b) =>
       ((a.player - discarder + 4) % 4) - ((b.player - discarder + 4) % 4)
     )[0];
@@ -439,6 +468,11 @@ export class GameRoom {
     const chiResult = actionResults.find(r => r.action === 'chi' && actions.chi === r.player);
     if (chiResult) {
       this.executeChi(chiResult.player, this.lastDiscard.tile, chiResult.combo);
+      return;
+    }
+
+    if (pa.onAllPass) {
+      pa.onAllPass();
       return;
     }
 
@@ -469,6 +503,65 @@ export class GameRoom {
       totalScores: this.totalScores, roundNumber: this.roundNumber,
       scores: this.players.map(p => p.score),
       zhaHu: { playerIndex, penaltyPerPlayer },
+    });
+  }
+
+  beginBuGang(playerIndex, option) {
+    const hand = this.hands[playerIndex];
+    const group = this.exposed[playerIndex]?.[option.groupIndex];
+    const handIndex = hand.indexOf(option.tile);
+    if (handIndex < 0 || group?.type !== 'peng' || group.tiles[0] !== option.tile) {
+      this.sendTo(playerIndex, { type: 'error', message: '补杠状态已失效' });
+      return;
+    }
+
+    // 补杠牌先从手牌移出；若被抢杠，原碰保持不变，该牌归胡牌者。
+    hand.splice(handIndex, 1);
+    const robbers = [];
+    for (let distance = 1; distance <= 3; distance++) {
+      const player = (playerIndex + distance) % 4;
+      const result = HuCalculator.checkHu([...this.hands[player], option.tile], this.wangTile, this.diTile, false);
+      if (result.canHu) robbers.push(player);
+    }
+
+    const completeBuGang = () => {
+      const currentGroup = this.exposed[playerIndex]?.[option.groupIndex];
+      if (!currentGroup || currentGroup.type !== 'peng') return;
+      currentGroup.type = 'bugang';
+      currentGroup.tiles.push(option.tile);
+      this.currentPlayerIndex = playerIndex;
+      this.broadcastPublic();
+      this.startGangDraw(playerIndex, 'bugang');
+    };
+
+    if (!robbers.length) { completeBuGang(); return; }
+    const eligiblePlayers = new Set(robbers);
+    const actions = { hu: robbers, gang: [], peng: [], chi: null };
+    const pendingRef = {
+      actions,
+      actionResponded: 0,
+      actionResults: [],
+      responderCount: robbers.length,
+      eligiblePlayers,
+      respondedPlayers: new Set(),
+      robGang: { playerIndex, tile: option.tile },
+      onAllPass: completeBuGang,
+      timeoutId: null,
+    };
+    pendingRef.timeoutId = setTimeout(() => {
+      if (this.pendingActions === pendingRef) this.resolveActions();
+    }, 15000);
+    this.pendingActions = pendingRef;
+    this.broadcastPublic();
+    robbers.forEach(player => this.sendTo(player, {
+      type: 'action_prompt', targetTile: option.tile, fromPlayer: playerIndex,
+      canHu: true, canGang: false, canPeng: false, canChi: false, chiCombinations: null,
+      robGang: true,
+    }));
+    this.players.forEach((_, index) => {
+      if (!eligiblePlayers.has(index)) {
+        this.sendTo(index, { type: 'waiting_action', targetTile: option.tile, fromPlayer: playerIndex, robGang: true });
+      }
     });
   }
 
@@ -511,20 +604,23 @@ export class GameRoom {
 
     // 从牌墙末端按骰子点数定位；若定位后不足以取得设定张数则重新投掷。
     let d1, d2, offset;
+    let rollAttempts = 0;
+    let validRoll = false;
     for (let attempt = 0; attempt < 100; attempt++) {
+      rollAttempts++;
       d1 = Math.floor(Math.random() * 6) + 1;
       d2 = Math.floor(Math.random() * 6) + 1;
       offset = d1 + d2 - 1;
-      if (offset + count <= remainingIndices.length) break;
+      if (offset + count <= remainingIndices.length) { validRoll = true; break; }
     }
-    if (offset + count > remainingIndices.length) offset = 0;
+    if (!validRoll) { this.endRound(-1); return; }
     this.dice = [d1, d2];
     const selectedIndices = [];
     for (let i = 0; i < count; i++) selectedIndices.push(remainingIndices[remainingIndices.length - 1 - offset - i]);
     const tiles = selectedIndices.map(index => this.wallTiles[index]);
     selectedIndices.forEach(index => { this.wallTiles[index] = null; this.deckRemaining--; });
 
-    this.pendingGangDraw = { gangPlayer: playerIndex, gangType, tiles, currentPlayer: playerIndex, checkedCount: 0, dice: [d1, d2] };
+    this.pendingGangDraw = { id: ++this.gangDrawSerial, gangPlayer: playerIndex, gangType, tiles, currentPlayer: playerIndex, checkedCount: 0, dice: [d1, d2], rollAttempts };
     this.broadcastPublic();
     this.promptGangDrawPlayer();
   }
@@ -540,11 +636,12 @@ export class GameRoom {
     });
     this.sendTo(playerIndex, {
       type: 'gang_draw_prompt', gangPlayer: pending.gangPlayer, gangType: pending.gangType,
-      tiles: pending.tiles, choices, dice: pending.dice,
+      gangDrawId: pending.id, tiles: pending.tiles, choices, dice: pending.dice,
+      rollAttempts: pending.rollAttempts,
       position: pending.checkedCount + 1,
     });
     this.players.forEach((_, i) => {
-      if (i !== playerIndex) this.sendTo(i, { type: 'waiting_gang_draw', currentPlayer: playerIndex, tiles: pending.tiles, dice: pending.dice });
+      if (i !== playerIndex) this.sendTo(i, { type: 'waiting_gang_draw', gangDrawId: pending.id, gangPlayer: pending.gangPlayer, currentPlayer: playerIndex, tiles: pending.tiles, dice: pending.dice, rollAttempts: pending.rollAttempts });
     });
     pending.timeoutId = setTimeout(() => {
       if (this.pendingGangDraw === pending && pending.currentPlayer === playerIndex) {
