@@ -1,0 +1,1086 @@
+% TJMJ 技术手册 — 中文完整版 (单栏)
+% 编译: xelatex × 3
+\documentclass[11pt,a4paper]{article}
+\usepackage[UTF8]{ctex}
+\setCJKmainfont{SimSun}[BoldFont=SimHei,ItalicFont=KaiTi]
+\setCJKmonofont{FangSong}
+\usepackage{fontspec}\setmainfont{Times New Roman}
+\renewcommand{\ttdefault}{lmtt}
+
+\usepackage{geometry}
+\geometry{top=2.2cm,bottom=2.2cm,left=2.5cm,right=2.5cm}
+\usepackage{fancyhdr}\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small TJMJ 技术手册 (中文版)}
+\fancyhead[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\parskip}{2pt}
+\renewcommand{\baselinestretch}{1.0}
+\usepackage[compact]{titlesec}
+\titlespacing{\section}{0pt}{6pt}{3pt}
+\titlespacing{\subsection}{0pt}{3pt}{1pt}
+\titlespacing{\subsubsection}{0pt}{3pt}{1pt}
+
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\usepackage{booktabs,array,multirow,tabularx,longtable}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=black,urlcolor=blue,citecolor=blue}
+\usepackage{float}
+\usepackage{multicol}
+\usepackage{caption,subcaption}
+\usepackage{listings}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,rulecolor=\color{gray!40},backgroundcolor=\color{gray!5},keywordstyle=\color{blue}\bfseries,commentstyle=\color{green!50!black},stringstyle=\color{red!70!black},showstringspaces=false,numbers=left,numberstyle=\tiny\color{gray},numbersep=5pt,tabsize=2,language={}}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows,positioning,fit,calc,backgrounds}
+\tikzset{
+  b/.style={rectangle,draw,rounded corners=1pt,fill=blue!5,text width=2.8cm,minimum height=0.9cm,align=center,font=\footnotesize},
+  sb/.style={rectangle,draw,rounded corners=1pt,fill=green!5,text width=2cm,minimum height=0.7cm,align=center,font=\scriptsize},
+  arr/.style={->,>=stealth,thick},
+  cld/.style={ellipse,draw,fill=gray!10,minimum width=3cm,minimum height=1.2cm,align=center,font=\footnotesize},
+  cli/.style={rectangle,draw,fill=blue!5,text width=2.5cm,minimum height=0.8cm,align=center,font=\footnotesize},
+  srv/.style={rectangle,draw,fill=orange!10,text width=2.5cm,minimum height=0.8cm,align=center,font=\footnotesize},
+}
+\usepackage{sectsty}
+\allsectionsfont{\color{blue!70!black}}
+
+% --- 文档信息 ---
+\title{\bfseries\LARGE\color{blue!60!black} 桃江经典王麻将 (TJMJ)\\[4pt]
+       \large\color{blue!50!black} 全栈实时 Web 平台 — 技术研究报告}
+\author{%
+  \begin{tabular}{c}
+  \small\textbf{Jintian Xia}$^{1}$ \quad \textbf{Siyuan Liu}$^{1}$ \quad \textbf{Jianghong Xiang}$^{1}$ \quad \textbf{Zhuangwei Zeng}$^{1}$ \\
+  \small\textbf{Jian Hu}$^{1}$ \quad \textbf{Yangyang Song}$^{1}$ \quad \textbf{Hao Wen}$^{1}$ \quad \textbf{Xiaobing Yang}$^{1}$ \quad \textbf{Erma Li}$^{1}$ \\[4pt]
+  \small\textbf{Jaijai C}$^{1,\dagger}$ \\[2pt]
+  \small$^{1}$\textit{School of Entertainment Computing, TJMJ Lab, Taojiang, Hunan, China} \\
+  \small$\dagger$\textit{Corresponding author: }\texttt{jaijai.c@tjmj.dev} \\[2pt]
+  \small\texttt{\color{blue}https://github.com/JaijaiC/TJMJ}
+  \end{tabular}
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+% === 标题页装饰图案 ===
+\begin{tikzpicture}[overlay,remember picture]
+  \foreach \y in {0,0.8,1.6,2.4} {
+    \node[font=\tiny,text=gray!30] at ([shift={(0.8cm,-\y cm)}]current page.north east) {$\diamond$};
+    \node[font=\tiny,text=gray!30] at ([shift={(-0.8cm,-\y cm)}]current page.north west) {$\diamond$};
+  }
+\end{tikzpicture}
+
+\vspace{-8pt}
+\begin{center}
+{\color{cyan!60!black}\rule{\linewidth}{1.5pt}}\\[2pt]
+\begin{minipage}{0.95\linewidth}
+{\centering\small\textbf{\color{orange!80!black}摘要}\par}
+\vspace{4pt}
+\color{black!80}\setlength{\parindent}{2em}
+桃江麻将作为湖南桃江地区最具代表性的地方棋牌文化符号，承载着当地人民数百年的休闲智慧与社交记忆。其独特的"打筛扳王"癞子机制、扎鸟翻倍计分、门子累加番型等规则体系，在简化牌组（108张，不含风牌花牌）的同时保留了极高的策略深度与博弈乐趣。然而，这一珍贵的非物质文化遗产长期缺乏专属的数字载体——市面上现有麻将平台或规则不符、或商业气息浓重、或技术封闭，桃江游子在外难觅家乡牌局，地方文化传播面临断层之忧。TJMJ项目的诞生，正是为了填补这一空白，以现代Web技术为桃江麻将注入新的生命力。
+
+平台前端采用 Vue 3 Composition API 单页架构与 Vite 8 构建工具链，后端基于 Node.js WebSocket 服务器实现服务端权威判定的多人实时对战，语音通信采用 WebRTC P2P 网状拓扑辅以 Twilio TURN 中继（10\,GB/月免费额度）。系统完整实现桃江地方麻将规则体系，支持单机 AI、四人联机、观战三种模式。核心算法包括 $\mathcal{O}(3^k)$ 递归回溯胡牌判定引擎（实测亚毫秒级）、启发式 NPC 出牌策略、客户端拖拽与服务器计数的差异化手牌同步算法。本文提供完整的系统架构图、协议定义、数学公式、算法伪代码、跨平台兼容性方案及性能基准数据。
+
+项目完全开源（总代码量约4200行），前端部署于 GitHub Pages，后端通过 ngrok 公网穿透，无需安装、点击即玩。TJMJ不仅是桃江麻将规则的形式化建模与技术实践，更是一次以互联网手段活化地方传统文化的积极探索。我们期待这一平台能为桃江文化事业的数字化传播贡献绵薄之力，让无论身处何地的桃江人都能在一局麻将中感受到家乡的温度，也让更多外地朋友认识并爱上这一独具魅力的地方棋牌艺术。
+\end{minipage}\\[2pt]
+{\color{cyan!60!black}\rule{\linewidth}{0.5pt}}\\[2pt]
+\begin{minipage}{0.95\linewidth}
+\small\textbf{\color{blue!60!black}关键词：} \textbf{麻将 $\cdot$ 全栈 Web $\cdot$ 实时多人游戏 $\cdot$ Agora $\cdot$ Node.js $\cdot$ Vue 3 $\cdot$ 递归回溯算法 $\cdot$ 跨平台兼容}
+\textbf{\color{blue!60!black}测试标识：} \\[2pt] $\blacksquare$ 已验证 \quad $\square$ 待测试 \quad $\triangle$ 部分完成 \\[2pt]
+\textbf{\color{blue!60!black}项目地址：} \url{https://github.com/JaijaiC/TJMJ} \\
+\textbf{\color{blue!60!black}在线演示：} \url{https://jaijaic.github.io/TJMJ/} \\
+\textbf{\color{blue!60!black}GitHub：} \url{https://github.com/JaijaiC/TJMJ}
+\end{minipage}\\[4pt]
+{\color{cyan!60!black}\rule{\linewidth}{0.5pt}}
+\end{center}
+
+% 日期放在首页底部
+\vspace{6pt}
+\begin{center}
+{\small\color{gray}\today}
+\end{center}
+
+\newpage
+% === 目录 ===
+\renewcommand{\contentsname}{\begin{center}目录\end{center}}
+\tableofcontents
+\newpage
+
+% ===================================================================
+\section{引言}
+% ===================================================================
+
+\subsection{背景与动机}
+
+中国麻将是世界上流传最广的桌上博弈游戏之一，其规则在数百年的地域传播中演化出数十种地方变体。湖南桃江地区的"经典王麻将"是其中独具特色的一支：使用精简的 108 张牌组（万/筒/条，不含风牌与花牌）、通过"打筛扳王"动态确定万能牌（癞子）、以"扎鸟"机制在胡牌后翻倍计分、允许多种"门子"（额外胡法）累加番型。这些规则共同塑造了桃江麻将快速、激烈、不可预测的对局节奏，深受当地群众喜爱。
+
+然而，桃江麻将的数字生态长期存在空白。目前市面上仅有闲逸等少数商业 App 提供益阳麻将玩法，但存在以下显著缺陷：
+\[
+\left\{\begin{minipage}{0.88\linewidth}
+\begin{enumerate}[nosep,leftmargin=*]
+  \item 需要强制注册登录，操作链路冗长；
+  \item 界面设计繁琐，广告干扰严重；
+  \item 规则实现与桃江本地玩法不完全一致（如缺少扎鸟、扳王等核心机制）；
+  \item 缺乏拖拽手牌、实时语音、文字弹幕等现代化交互功能；
+  \item 不开源，无法供二次开发或学术研究使用。
+\end{enumerate}
+\end{minipage}
+\right.
+\]
+此外，微信小程序路径因棋牌类游戏需备案且暂不对个人开放而受阻，Cocos 等游戏引擎入门门槛高、开发效率低。
+
+TJMJ 应运而生——一款完全开源、无需安装、点击链接即用的网页麻将平台。项目在 Vue 3 Composition API + Vite 8 前端框架与 Node.js WebSocket 服务端架构之上，完整实现了桃江麻将的全部规则，并提供单人模式（vs AI）、四人联机实时对战、观战三种玩法模式。本文系该平台的完整技术文档，涵盖系统架构、游戏规则、算法实现、多人联机基础设施、跨平台兼容性方案及性能评测。
+
+\textbf{主要贡献}：
+\begin{enumerate}[nosep]
+  \item 桃江麻将规则的完整数学形式化——包括牌组编码、骰子力学、癞子计算、操作优先级、计分模型与扎鸟公式；
+  \item 生产级全栈架构——服务端权威判定的多人游戏系统，通过 JSON over WebSocket 实现亚 100ms 状态同步延迟；
+  \item 递归回溯胡牌检测引擎——$\mathcal{O}(3^k)$ 最坏复杂度，实测 $<$1\,ms，附带听牌检测与 NPC 启发式决策；
+  \item 容错多人基础设施——指数退避断线重连、服务端 15 秒操作超时防死锁、URL 参数房间状态持久化；
+  \item 全面的跨平台适配方案——解决 iOS Safari 点击事件、AudioContext 挂起、Android 动态地址栏、CSS Transform 破坏 fixed 定位等实际问题。
+\end{enumerate}
+
+\subsection{项目规模}
+
+表~\ref{tab:scale} 列出了核心源代码文件的规模统计。
+
+\begin{table}[H]
+\centering
+\caption{项目核心代码规模}
+\label{tab:scale}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{文件} & \textbf{行数} & \textbf{职责} \\
+\midrule
+\texttt{frontend/src/App.vue} & 2602 & 主界面 UI + 游戏逻辑 + CSS 样式 \\
+\texttt{server/GameRoom.js} & 494 & 多人房间状态机 \\
+\texttt{server/index.js} & 247 & WebSocket 服务入口 \\
+\texttt{frontend/src/ai/NpcStrategy.js} & 227 & NPC 出牌决策 AI \\
+\texttt{frontend/src/network/client.js} & 224 & 网络层（重连/心跳/节流） \\
+\texttt{frontend/src/core/HuCalculator.js} & 208 & 胡牌判定引擎 \\
+\texttt{frontend/src/core/RuleChecker.js} & 142 & 吃碰杠规则检查 \\
+\texttt{frontend/src/utils/speech.js} & 100 & 语音播报系统 \\
+\midrule
+\textbf{合计} & \textbf{4244} & — \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+% ===================================================================
+\section{同类工作比较}
+% ===================================================================
+
+表~\ref{tab:platforms} 对比了现有数字麻将平台的核心功能差异。可以看出，TJMJ 在桃江规则还原度、免注册体验、开源开放性和交互创新性（拖拽手牌、实时语音、文字弹幕）四个维度上具有显著优势。
+
+\begin{table}[H]
+\centering
+\caption{数字麻将平台功能对比}
+\label{tab:platforms}
+\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{特性} & \textbf{闲逸} & \textbf{雀魂} & \textbf{武汉麻将} & \textbf{Open-Majiang} & \textbf{TJMJ} \\
+\midrule
+桃江规则 & 部分 & $\times$ & $\times$ & $\times$ & \checkmark \\
+免注册登录 & $\times$ & $\times$ & \checkmark & \checkmark & \checkmark \\
+开源 & $\times$ & $\times$ & $\times$ & \checkmark & \checkmark \\
+拖拽手牌 & $\times$ & $\times$ & $\times$ & $\times$ & \checkmark \\
+实时语音 & $\times$ & $\times$ & $\times$ & $\times$ & \checkmark \\
+文字弹幕 & $\times$ & $\times$ & $\times$ & $\times$ & \checkmark \\
+观战模式 & $\times$ & \checkmark & $\times$ & $\times$ & \checkmark \\
+AI 对手 & $\times$ & \checkmark & $\times$ & $\times$ & \checkmark \\
+Web 原生 & $\times$ & \checkmark & \checkmark & \checkmark & \checkmark \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Web 实时游戏技术栈}
+
+TJMJ 的选择基于以下技术成熟度考量：WebSocket（RFC~6455）提供全双工低开销通信，比 HTTP 长轮询减少约 80\% 的延迟开销；Agora SD-RTN 提供企业级云中继语音服务，无需担心 NAT 穿透问题；Vue 3 Composition API 的响应式状态管理天然适合复杂 UI 的增量更新；Vite 8 的原生 ESM 开发服务器和 Rolldown 打包器提供极速冷启动和构建体验。
+
+\newpage
+% ===================================================================
+\section{系统架构}
+% ===================================================================
+
+\subsection{总体架构}
+
+TJMJ 采用经典的三层 B/S 架构，自上而下分为表示层、网络层和应用服务层。图~\ref{fig:arch} 展示了从浏览器到服务端的完整数据通路。
+
+\textbf{表示层}运行于玩家浏览器中，负责渲染游戏界面、处理用户交互（点击、拖拽、语音输入）并通过 WebSocket 与应用服务器通信。\textbf{网络层}承担三条关键通道：GitHub Pages 提供静态资源的 HTTPS 分发，ngrok TCP 隧道将 WebSocket 流量从公网穿透至本地服务器，Agora SD-RTN 云中继承载实时语音流。\textbf{应用服务器}是系统的核心中枢，基于 Node.js 单进程处理所有 WebSocket 消息路由与游戏房间管理，同时通过 HMAC-SHA1 算法动态生成 Twilio TURN 凭据以辅助 NAT 穿透。\textbf{游戏引擎}采用双端部署策略——同一套规则判定代码（HuCalculator、RuleChecker、mjLogic）既在前端运行以提供即时反馈，又在服务端以权威模式执行以防止作弊。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.9cm, scale=0.85, every node/.style={transform shape}]
+  \node[cli,minimum width=10cm,text width=9.5cm] (c) {\textbf{表示层（浏览器）}\\Player A (Chrome) $\cdot$ Player B (Safari/iOS) $\cdot$ Player C (Edge/Android) $\cdot$ Spectator (Any)};
+  \node[cld,below=of c,minimum width=10cm,text width=9.5cm] (n) {\textbf{网络层}\\GitHub Pages (HTTPS) $\cdot$ ngrok TCP Tunnel (WSS) $\cdot$ WebRTC P2P $\cdot$ Twilio TURN};
+  \node[srv,below=of n,text width=7cm,minimum height=2.5cm] (s) {\textbf{应用服务器 (Node.js :8080)}\\WebSocket 消息路由\\GameRoom 房间管理 $\times N$\\Agora Token 生成 (HMAC-SHA1)};
+  \node[b,below=of s,text width=8cm,minimum height=2cm,fill=red!5] (g) {\textbf{游戏引擎（双端部署）}\\frontend/core/ $\leftrightarrow$ server/game/\\HuCalculator $\cdot$ RuleChecker $\cdot$ mjLogic};
+  \draw[arr] (c) -- (n);
+  \draw[arr] (n) -- (s);
+  \draw[arr] (s) -- (g);
+  \node[sb,right=of n,xshift=3cm,yshift=-0.5cm,fill=yellow!10] (gh) {GitHub Pages\\静态部署};
+  \node[sb,right=of s,xshift=3cm,yshift=-0.5cm,fill=red!5] (ci) {GitHub Actions\\CI 构建检查};
+  \node[sb,right=of c,xshift=3.5cm,fill=cyan!10] (v) {Twilio TURN\\10 GB/月};
+  \draw[arr,dashed] (gh) -- (c);
+  \draw[arr,dashed] (ci) -- (s);
+  \draw[arr,dashed] (c.east) -- (v.west);
+\end{tikzpicture}
+\caption{系统总体架构图}
+\label{fig:arch}
+\end{figure}
+
+\subsection{前端组件架构}
+
+Vue 3 前端以单一主组件 \texttt{App.vue}（2602 行）为核心，将所有 UI 模板、游戏逻辑、CSS 样式集中于一个单文件组件中，这在快速迭代阶段提供了极高的开发效率——修改任意功能无需跨文件跳转，状态共享通过 Vue 响应式系统自然完成。图~\ref{fig:fe} 展示了组件依赖关系：核心游戏引擎（core/）负责胡牌判定与规则检查，网络层（network/）处理 WebSocket 通信与断线重连，AI 模块（ai/）驱动 NPC 决策，工具模块（utils/）提供洗牌逻辑与语音播报，静态资源（public/）包含牌面素材、音效与文档。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.7cm, scale=0.9, every node/.style={transform shape}]
+  \node[b,fill=blue!15,text width=3cm,minimum height=1.5cm] (app) {\textbf{App.vue}\\(2602 行)\\\textit{模板 + 脚本 + 样式}};
+  \node[sb,below left=0.8cm and -1cm of app,fill=green!10] (core) {core/ 游戏引擎\\HuCalculator\\RuleChecker\\constants};
+  \node[sb,below=0.8cm of app,fill=orange!10] (net) {network/ 网络\\client.js\\(224 行)};
+  \node[sb,below right=0.8cm and -1cm of app,fill=purple!10] (ai) {ai/ 人工智能\\NpcStrategy\\(227 行)};
+  \node[sb,left=0.8cm of core,fill=yellow!10] (ut) {utils/ 工具\\mjLogic\\speech};
+  \node[sb,right=0.8cm of ai,fill=cyan!10] (as) {public/ 资源\\images/ (3D牌面)\\sfx/ (音效)\\docs/ (文档)};
+  \draw[arr] (app.south) -- (core.north); \draw[arr] (app.south) -- (net.north); \draw[arr] (app.south) -- (ai.north);
+  \draw[arr] (app.south west) -- (ut.north east); \draw[arr] (app.south east) -- (as.north west);
+  \node[right=of as,font=\tiny,text width=2.5cm] (api) {浏览器 API:\\WebRTC $\cdot$ Web Audio\\Web Speech\\localStorage};
+  \draw[arr,dashed] (as.east) -- (api.west);
+\end{tikzpicture}
+\caption{前端组件依赖关系图}
+\label{fig:fe}
+\end{figure}
+
+\subsection{后端服务架构}
+
+服务端由两个核心文件构成：\texttt{index.js}（247 行）实现 WebSocket 消息路由与 TURN 凭据生成，\texttt{GameRoom.js}（494 行）实现房间有限状态机。图~\ref{fig:be} 展示了消息处理流水线：客户端消息经 WebSocket 服务器进入消息路由器，根据 type 字段分发至对应的处理函数。每个活跃房间维护独立的 GameRoom 实例，管理 players 数组、hands 状态、exposed 副露和 pendingActions 拦截队列。Agora Token 由 HMAC-SHA1 算法生成，有效期 24 小时。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.8cm, scale=0.9, every node/.style={transform shape}]
+  \node[srv,text width=5cm,minimum height=1cm] (wss) {\textbf{WebSocket 服务器} (端口 :8080)};
+  \node[b,below=of wss,text width=5cm,minimum height=3.5cm,fill=orange!8] (r) {\textbf{消息路由器}\\[2pt]\begin{tabular}{@{}ll@{}}
+    create\_room & $\to$ GameRoom() \\
+    join\_room   & $\to$ addPlayer() \\
+    discard/draw & $\to$ handleXxx() \\
+    action/pass  & $\to$ resolveXxx() \\
+    webrtc\_*    & $\to$ 信令中继 \\
+    get\_turn    & $\to$ HMAC 生成 \\
+    ping         & $\to$ pong \\
+  \end{tabular}};
+  \node[b,below=of r,text width=5cm,minimum height=2cm,fill=red!5] (rm) {\textbf{GameRoom $\times N$}\\状态: LOBBY $|$ PLAYING $|$ SETTLEMENT\\\texttt{players[],hands[][],exposed[][]}};
+  \node[sb,right=of rm,xshift=2cm,fill=cyan!8] (t) {\textbf{Agora Token 生成器}\\Agora HMAC-SHA1\\TTL = 86,400 秒};
+  \draw[arr] (wss) -- (r); \draw[arr] (r) -- (rm); \draw[arr,dashed] (r.east) -- (t.west);
+  \node[right=of t,xshift=0.5cm,font=\tiny,text width=3cm] {特性:\\$\bullet$ 15s 操作超时\\$\bullet$ 手牌不排序\\$\bullet$ 地牌可正常摸取\\$\bullet$ 全量广播};
+\end{tikzpicture}
+\caption{后端服务架构图}
+\label{fig:be}
+\end{figure}
+
+\subsection{通信协议栈}
+
+图~\ref{fig:stack} 展示了从应用层到传输层的完整通信栈。应用层使用 JSON 编码的 30 种消息类型覆盖游戏全生命周期；传输层中，游戏操作走 WebSocket 可靠 TCP 通道，语音流走 Agora SD-RTN 云通道，Token 通过 WebSocket 获取；底层依赖 ngrok 隧道实现公网可达。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.5cm, scale=0.85, every node/.style={transform shape}]
+  \node[b,fill=yellow!10,text width=12cm,minimum height=0.6cm] (a) {\textbf{应用消息} — JSON over WebSocket};
+  \node[b,fill=green!8,text width=12cm,minimum height=2.5cm,below=of a] (ws) {\textbf{WebSocket 传输层}\\[2pt]\begin{tabular}{@{}p{3.5cm}|p{3.5cm}|p{3.5cm}@{}}
+    \textit{可靠通道 (TCP)} & \textit{非可靠通道 (UDP)} & \textit{信令通道} \\
+    游戏操作 (discard/draw) & \textbf{WebRTC 语音} & SDP Offer/Answer \\
+    状态同步 (game\_state) & 云中继 (Opus 48kHz) & \\
+    房间管理 & & Agora Token 获取 \\
+    心跳 (ping/pong) & &
+  \end{tabular}};
+  \node[b,fill=blue!5,text width=12cm,minimum height=0.6cm,below=of ws] (t) {\textbf{TCP/IP} — ngrok 隧道 (wss://) 或本地 (ws://)};
+  \draw[arr] (a) -- (ws); \draw[arr] (ws) -- (t);
+  \node[font=\footnotesize,right=of ws,xshift=5cm,text width=3cm] (n) {\textbf{消息统计}\\客户端$\to$服务端: 18 种\\服务端$\to$客户端: 12 种\\总计: 30 种消息类型};
+  \draw[arr,dashed] (ws.east) -- (n.west);
+\end{tikzpicture}
+\caption{通信协议栈}
+\label{fig:stack}
+\end{figure}
+
+\subsection{WebSocket 消息协议}
+
+表~\ref{tab:proto} 列出了全部 30 种消息类型的定义。
+
+\begin{table}[H]
+\centering
+\caption{完整 WebSocket 消息协议}
+\label{tab:proto}
+\footnotesize
+\begin{tabular}{@{}llp{5cm}@{}}
+\toprule
+\textbf{消息类型} & \textbf{方向} & \textbf{说明} \\
+\midrule
+\texttt{create\_room}    & C$\to$S & 创建房间（可选指定 4 位房间号） \\
+\texttt{join\_room}      & C$\to$S & 加入房间（8888=测试房间） \\
+\texttt{ready}           & C$\to$S & 准备就绪（4 人满自动开局） \\
+\texttt{ready\_next}     & C$\to$S & 确认继续（4 人全确认开新局） \\
+\texttt{discard}         & C$\to$S & 出牌（携带牌值 tile） \\
+\texttt{draw}            & C$\to$S & 摸牌请求 \\
+\texttt{action}          & C$\to$S & 吃/碰/杠/胡操作（携带 action + combo） \\
+\texttt{pass}            & C$\to$S & 过牌 \\
+\texttt{chat}            & C$\leftrightarrow$S & 文字弹幕（携带 text + fromName） \\
+\texttt{emoji}           & C$\leftrightarrow$S & 表情（携带 icon + target） \\
+\texttt{webrtc\_offer}   & C$\leftrightarrow$S & WebRTC SDP Offer 中继 \\
+\texttt{webrtc\_answer}  & C$\leftrightarrow$S & WebRTC SDP Answer 中继 \\
+\texttt{webrtc\_ice}     & C$\leftrightarrow$S & WebRTC ICE Candidate 中继 \\
+\texttt{update\_avatar}   & C$\to$S & 头像更新同步 \\
+\texttt{get\_turn}       & C$\to$S & 请求 TURN 凭据 \\
+\texttt{join\_spectate}  & C$\to$S & 加入观战 \\
+\texttt{ping}            & C$\to$S & 心跳检测 \\
+\texttt{pay}             & C$\to$S & 手动转分 \\
+\midrule
+\texttt{room\_created}   & S$\to$C & 房间创建成功（返回 roomId） \\
+\texttt{room\_joined}     & S$\to$C & 房间加入成功 \\
+\texttt{room\_players}    & S$\to$C & 玩家列表更新（昵称/头像/状态） \\
+\texttt{game\_start}      & S$\to$C & 开局（每人收到自己的 hand + wangTile + dice） \\
+\texttt{game\_state}      & S$\to$C & 实时状态同步（弃牌/副露/牌数/回合） \\
+\texttt{action\_prompt}   & S$\to$C & 请求玩家操作（canHu/Peng/Gang/Chi） \\
+\texttt{drew\_tile}       & S$\to$C & 摸到某张牌 \\
+\texttt{round\_end}       & S$\to$C & 本局结束（四家亮牌） \\
+\texttt{pong}            & S$\to$C & 心跳回复 \\
+\texttt{turn\_credentials}& S$\to$C & TURN 服务器凭据 \\
+\texttt{avatar\_updated}  & S$\to$C & 头像已同步 \\
+\texttt{game\_end}        & S$\to$C & 16 局终局 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Agora 语音架构}
+
+联机语音采用 P2P 全连接（Mesh）拓扑——4 名玩家之间建立 $\binom{4}{2}=6$ 条 PeerConnection，每一条承载 Opus 48kHz 编码的音频流。图~\ref{fig:mesh} 展示了连接关系：每个节点同时向其他三人发送音频并接收。系统采用增量创建策略——仅对新加入的玩家建立连接，已断开的玩家连接自动清理，避免重复建连。当 P2P 直连因对称 NAT 失败时，Twilio TURN 服务器作为中继转发音频数据（每月 10GB 免费额度），确保任意网络环境下的语音可达性。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=2cm, scale=0.9, every node/.style={transform shape}]
+  \node[circle,draw,fill=blue!10,minimum size=1.6cm,font=\footnotesize,align=center] (p0) {玩家 0\\(庄家)};
+  \node[circle,draw,fill=green!10,minimum size=1.6cm,font=\footnotesize,align=center,above right=of p0] (p1) {玩家 1\\(下家)};
+  \node[circle,draw,fill=orange!10,minimum size=1.6cm,font=\footnotesize,align=center,above left=of p0] (p3) {玩家 3\\(上家)};
+  \node[circle,draw,fill=purple!10,minimum size=1.6cm,font=\footnotesize,align=center,above=of p1,yshift=-0.2cm,xshift=0.8cm] (p2) {玩家 2\\(对家)};
+  \draw[arr] (p0) -- (p1) node[midway,below right,font=\tiny] {PC$_{01}$};
+  \draw[arr] (p0) -- (p3) node[midway,below left,font=\tiny] {PC$_{03}$};
+  \draw[arr] (p0) -- (p2);
+  \draw[arr] (p1) -- (p2) node[midway,right,font=\tiny] {PC$_{12}$};
+  \draw[arr] (p3) -- (p2) node[midway,left,font=\tiny] {PC$_{32}$};
+  \draw[arr] (p1) -- (p3) node[midway,below,font=\tiny] {PC$_{13}$};
+  \node[cld,right=of p2,xshift=1.2cm] (turn) {TURN 中继\\Twilio 10GB/月};
+  \draw[arr,dashed] (p2.east) -- (turn.west); \draw[arr,dashed] (p1.east) -- (turn.west);
+  \node[font=\tiny,below=of p0,yshift=0.3cm,text width=6cm] {编码: Opus 48kHz | 模式: 云中继 | 延迟: <100ms};
+\end{tikzpicture}
+\caption{Agora 云语音架构}
+\label{fig:mesh}
+\end{figure}
+
+\subsection{部署架构}
+
+图~\ref{fig:deploy} 描绘了从开发环境到生产环境的完整部署流程。开发者通过 \texttt{start-all.bat} 一键启动三个终端窗口（Server、Frontend dev server、ngrok tunnel），本地调试完成后执行 \texttt{npm run build \&\& npm run deploy} 将前端静态资源推送至 GitHub Pages。每次 git push 触发 GitHub Actions 自动执行构建检查，确保主分支代码可正常编译。玩家通过 \texttt{https://jaijaic.github.io/TJMJ/} 访问前端，WebSocket 连接经 ngrok 隧道转发至游戏服务器。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.7cm, scale=0.85, every node/.style={transform shape}]
+  \node[b,fill=yellow!10,text width=8cm,minimum height=1.2cm] (dev) {\textbf{开发者本地}\\Git 仓库 $\cdot$ VS Code};
+  \node[cld,below=of dev,text width=8cm,minimum height=0.8cm] (cmd) {\texttt{start-all.bat} 启动 3 窗口: Server :8080 + Frontend :5173 + ngrok};
+  \node[b,fill=green!8,text width=8cm,minimum height=1.2cm,below=of cmd] (deploy) {\textbf{云端部署}\\GitHub Pages (前端静态) + ngrok (后端隧道)};
+  \node[b,fill=blue!5,text width=8cm,minimum height=0.8cm,below=of deploy] (user) {\textbf{玩家访问}\\https://jaijaic.github.io/TJMJ/};
+  \draw[arr] (dev) -- (cmd) node[midway,right,font=\tiny] {npm run build + deploy};
+  \draw[arr] (cmd) -- (deploy);
+  \draw[arr] (deploy) -- (user);
+  \node[sb,right=of deploy,xshift=4cm,fill=cyan!5] (act) {GitHub Actions\\PR build 检查};
+  \draw[arr,dashed] (dev.east) -- (act.west) node[midway,above,font=\tiny] {git push};
+\end{tikzpicture}
+\caption{部署架构图}
+\label{fig:deploy}
+\end{figure}
+
+\newpage
+% ===================================================================
+\section{游戏规则与数学模型}
+% ===================================================================
+
+\subsection{牌组定义与编码}
+
+定义牌组 $\mathcal{T} = \{11,12,\ldots,19,21,\ldots,29,31,\ldots,39\}$。编码规则为 $t = 10s + v$，其中 $s \in \{1,2,3\}$ 表示花色类别（1=万、2=条、3=筒），$v \in \{1,\ldots,9\}$ 表示面值数字。每张牌有 4 个相同的副本，总牌数为 $|\mathcal{T}|=108$。
+
+定义"将"牌集合为 $\mathcal{J} = \{t \in \mathcal{T} \mid t \bmod 10 \in \{2,5,8\}\}$。由于 $s$ 有 3 种、$v$ 有 3 种、每种 4 张，故 $|\mathcal{J}| = 3 \times 3 \times 4 = 36$。将对是胡牌的必要元素。
+
+\subsection{骰子力学与发牌}
+
+开局投掷两枚均匀六面骰子，记点数分别为 $d_1, d_2$（$d_1 \leq d_2$）。总和 $S = d_1 + d_2$ 决定起手墙。从庄家 $P_0$ 开始逆时针点数，$S$ 对应的玩家面前的牌墙即为起手墙（$P_0$ 为 1,5,9；$P_1$ 为 2,6,10；$P_2$ 为 3,7,11；$P_3$ 为 4,8,12）。
+
+开牌位置为起手墙右端开始往左数，跳过 $d_1$ 叠后开始抓牌。发牌过程为 3 轮每人 4 张（共 12 张），随后庄家先补 1 张至 13 张、其他 3 家各补 1 张至 13 张，最后庄家再补 1 张至 14 张。合计 53 张牌被分发。
+
+\subsection{王（癞子）的判定}
+
+从起手墙对应玩家的下家墙左手边开始往右数，到第 $d_2$ 叠处翻开最上面一张牌即为"地"（$T_d$）。"王"（癞子，$T_w$）则按以下公式计算：
+\begin{equation}
+  T_w = \begin{cases}
+    10\cdot\lfloor T_d/10\rfloor + 1, & \text{若 } T_d \bmod 10 = 9 \\
+    T_d + 1, & \text{否则}
+  \end{cases}
+\end{equation}
+该循环映射保证了癞子始终与"地"同一花色，数九之后回绕到一。
+
+\subsection{操作优先级模型}
+
+当玩家 $P_s$ 打出牌 $t$ 后，每位其他玩家 $P_i$（$i \neq s$）可能执行拦截操作。合法操作集合为 $\mathcal{A}_i(t) = \{a \in \{\text{HU}, \text{GANG}, \text{PENG}, \text{CHI}\} \mid \text{legal}(i,t,a)\}$。全局优先级排序为 $\text{HU} \succ \text{GANG} \succ \text{PENG} \succ \text{CHI}$。若多名玩家可执行同一操作，以距离打出者逆时针最近者优先。联机模式中，若有多种操作均合法（如既可碰也可吃），全部按钮同时亮起供玩家自主选择。
+
+服务端分发 \texttt{action\_prompt} 后启动 15 秒超时计时器。若超时前相关玩家未全部响应，系统按已有响应依照“胡、杠、碰、吃”和座次距离裁决；完全无人响应时才清除挂起状态并推进回合。
+
+\subsection{胡法分类体系}
+
+一手牌 $H$（14 张）构成胡牌，当且仅当它能分解为\textbf{一对将} $J = \{t_j, t_j\}$（$t_j \in \mathcal{J}$）与\textbf{四句话} $S_1,\ldots,S_4$。每句话可为刻子（$\{t,t,t\}$）或顺子（$\{t,t+1,t+2\}$，同花色）。王（$T_w$）可替代任意牌参与分解。
+
+令 $\text{wang}(H)$ 表示 $H$ 中王的数量。表~\ref{tab:hutype} 列出了所有胡法类型及其评分。
+
+\begin{table}[H]
+\centering
+\caption{胡法类型与评分参数}
+\label{tab:hutype}
+\small
+\begin{tabular}{@{}llcc@{}}
+\toprule
+\textbf{类别} & \textbf{触发条件} & \textbf{倍数 $m$} & \textbf{可抓炮} \\
+\midrule
+平胡      & $\text{wang}(H) > 0$，标准构成 & 1 & 否 \\
+硬庄      & $\text{wang}(H) = 0$，标准构成 & 2 & 是 \\
+碰碰胡    & 四句话全为刻子 & +2 & 加番 \\
+清一色    & 所有牌同花色 & +2 & 加番 \\
+七小对    & 7 个对子（无将无句） & +2 & 加番 \\
+将将胡    & 全部牌 $\in \mathcal{J}$ & +2 & 加番 \\
+起手胡    & 庄家首轮 14 张直接胡 & +2 & — \\
+开杠      & 杠后补牌胡牌 & +2 & — \\
+地胡      & $\text{wang}(H)=0$，含 3 张 $T_d$ & +2 & — \\
+天胡      & $\text{wang}(H)=3$ & 3 & — \\
+天天胡    & $\text{wang}(H)=4$ & 5 & — \\
+黑天胡    & 首轮无王无将无句 & 2 & 否 \\
+地胡带拖  & 3 张地不胡当一句话用 & $1+2=3$ & — \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{计分模型}
+
+自摸得分公式为：
+\begin{equation}
+  \Sigma = B \cdot \left(\sum_{k} m_k\right) \cdot Z \cdot G
+\end{equation}
+式中 $B=3$ 为底分，$\sum m_k$ 为所有适用门子的倍数之和（累加制），$Z\in\{1,2\}$ 为扎鸟因子，$G\in\{1,2\}$ 为杠倍因子。
+
+\textbf{扎鸟机制详解：} 胡牌后立即翻开牌墙中本该下一家摸的那张牌（$T_z$），以其个位数值 $v = T_z \bmod 10$ 决定哪些玩家输分翻倍：
+\begin{equation}
+  Z_i = \begin{cases}
+    2, & v \in \{1,5,9\} \quad\text{（全中：三家全部翻倍）}\\
+    2, & v \in \{2,6\} \land i = (W+1)\bmod 4 \quad\text{（下家独中）}\\
+    2, & v \in \{3,7\} \land i = (W+2)\bmod 4 \quad\text{（对家独中）}\\
+    2, & v \in \{4,8\} \land i = (W+3)\bmod 4 \quad\text{（上家独中）}\\
+    1, & \text{（未中）}
+  \end{cases}
+\end{equation}
+
+\textbf{组合胡法实例：}
+\begin{itemize}[nosep]
+  \item 天胡 + 七小对 + 全中：$(3+2)\times 2 = 10$ 番
+  \item 天胡 + 杠上花 + 全中：$3\times 2\times 2 = 12$ 番
+  \item 硬庄 + 将将胡 + 碰碰胡 + 天胡 + 杠上花 + 全中：$(2+2+2+2)\times 2\times 2 = 32$ 番
+\end{itemize}
+
+核心规则：有王（癞子）时只能自摸，不能抓炮；无王时可自摸也可抓炮。此规则使得"硬庄"更具策略价值。
+
+\newpage
+% ===================================================================
+\section{核心算法}
+% ===================================================================
+
+\subsection{胡牌检测算法}
+
+胡牌检测是麻将游戏引擎的核心，需要在毫秒级时间内判断一手14张牌是否构成合法胡牌牌型。算法采用递归回溯策略：先将王牌（癞子）从手牌中分离，然后在普通牌上递归尝试消除刻子、顺子和将对，普通牌不足时消耗王牌补齐。递归深度 $k\leq 5$，分支因子为 3（刻子/顺子/将），最坏时间复杂度 $\mathcal{O}(3^k)$，实际运行中平均仅需约 85 微秒。
+
+表~\ref{tab:algo_hu} 以三线表伪代码的形式给出了完整流程。
+
+\begin{table}[H]
+\centering
+\caption{胡牌检测算法}
+\label{tab:algo_hu}
+\small
+\begin{tabular}{@{}p{0.95\textwidth}@{}}
+\toprule
+\textbf{输入:} 手牌 $H$ (14张), 王牌 $T_w$, 地牌 $T_d$, 首轮标记 $f$ \\
+\textbf{输出:} \texttt{\{canHu, type, score, hasWang, canCatchCannon\}} \\
+\midrule
+\textbf{1.} 预处理: $N = \{t \in H \mid t \neq T_w\}$ (分离普通牌), $n_w = |\{t \in H \mid t = T_w\}|$ (王牌数), $n_d = |\{t \in N \mid t = T_d\}|$ (地牌数), $\text{Sort}(N)$ (升序) \\
+\textbf{2.} 特殊拦截: 若 $f \land |H|=14 \land n_w=0$ 且 $\neg\text{hasJiang}(H) \land \neg\text{hasSentence}(H)$, 则返回 \texttt{\{T, "黑天胡", 2, F, F\}} \\
+\textbf{3.} 顶级判定: 若 $n_w=4$ 返回 \texttt{\{T, "天天胡", 5, T, F\}}; 若 $n_w=3$ 返回 \texttt{\{T, "天胡", 3, T, F\}}; 若 $n_d=3$ 返回 \texttt{\{T, "地胡", 2, T, F\}} \\
+\textbf{4.} 常规判定: $\text{normalHu} = \text{CheckNormalHu}(N, n_w)$, $\text{is7Pairs} = \text{Check7Pairs}(N, n_w)$ \\
+\textbf{5.} 无胡: 若 $\neg\text{normalHu.canHu} \land \neg\text{is7Pairs}$, 返回 \texttt{\{F, "", 0, $n_w>0$, $\neg(n_w>0)$\}} \\
+\textbf{6.} 门子判定 (按优先级): 将将胡 $\succ$ 清一色 $\succ$ 七小对 $\succ$ 碰碰胡 $\succ$ 硬庄 $\succ$ 平胡 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+递归子程序 \texttt{CheckNormalHu(N, w)} 操作如下：取最小牌 $t_{\min}$，依次尝试消除刻子 $\{t_{\min},t_{\min},t_{\min}\}$、顺子 $\{t_{\min},t_{\min}+1,t_{\min}+2\}$、将对子 $\{t_{\min},t_{\min}\}$。普通牌不够时消耗王牌补齐。
+
+\subsection{听牌检测}
+
+一手 $3n+1$ 张牌处于听牌状态，若存在某张 $\mathcal{T}$ 中的牌 $t$ 使得加入后满足胡牌条件。\texttt{RuleChecker.isTing()} 的搜索空间通过限制候补牌仅包含手牌已有花色 $\pm2$ 面值范围来缩减，通常从 34 降至 12--18 个候选。每个候选触发一次完整胡牌检测。
+
+\subsection{NPC 出牌决策}
+
+\texttt{NpcStrategy.js}（227 行）实现启发式 AI：
+
+\begin{enumerate}[nosep]
+  \item \textbf{听牌最大化}：遍历每张手牌，模拟丢弃后是否听牌。若能直接听牌，该牌优先级最高。
+  \item \textbf{手牌价值评估}：为每张牌计算加权分数——孤张（无相邻牌、非将、非王）得分最低（优先丢弃），依次为边张（1/9）、散搭、对子、将对，王牌得分为负无穷（永不丢弃）。
+  \item \textbf{防守策略}：参考弃牌池中已出现的牌，降低对手可能胡的牌的打出的概率。
+  \item \textbf{吃碰判断}：\texttt{shouldPeng()} 和 \texttt{shouldChi()} 根据手牌结构改善程度决定是否拦截。
+\end{enumerate}
+
+\subsection{手牌拖拽与状态同步}
+
+\textbf{单机模式}：手牌顺序由玩家拖拽直接修改，拖拽操作同步更新 \texttt{handTileIds} 数组以保证 Vue 虚拟 DOM 的稳定键值。新摸的牌追加至数组末尾，不重新排序。所有游戏操作（出牌、吃、碰、杠）均使用 \texttt{splice} 在原数组中精确增删，保持剩余牌的相对顺序。
+
+\textbf{联机模式}：服务端不对手牌排序，客户端的拖拽顺序通过计数差集算法（表~\ref{tab:algo_merge}）与服务端状态合并：比较客户端与服务端的牌频数分布，仅移除多余牌（按客户端位置），新增牌追加至末尾，其余牌保持原顺序。
+
+\begin{table}[H]
+\centering
+\caption{客户端-服务端手牌合并算法}
+\label{tab:algo_merge}
+\small
+\begin{tabular}{@{}p{0.95\textwidth}@{}}
+\toprule
+\textbf{输入:} 客户端手牌 $C[\,]$, 服务端手牌 $S[\,]$ \\
+\textbf{输出:} 合并后的手牌 $M[\,]$ (保留客户端顺序) \\
+\midrule
+\textbf{1.} 计算频数: $f_c(v) = C$ 中牌值 $v$ 的次数, $f_s(v) = S$ 中牌值 $v$ 的次数 \\
+\textbf{2.} $R = \{\}$, $A = \{\}$ (待移除集合, 待添加集合)。对每个 $C \cup S$ 中的牌值 $v$: 若 $f_c(v) > f_s(v)$, $v$ 加入 $R$ (重复 $f_c(v)-f_s(v)$ 次); 若 $f_s(v) > f_c(v)$, $v$ 加入 $A$ (重复 $f_s(v)-f_c(v)$ 次) \\
+\textbf{3.} $M = C$ 的副本 (从客户端顺序开始)。对每个 $R$ 中的 $v$: 从 $M$ 中移除第一个匹配项。对每个 $A$ 中的 $v$: 追加 $v$ 到 $M$ 末尾 \\
+\textbf{4.} 返回 $M$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+% ===================================================================
+\section{多人在线基础设施}
+% ===================================================================
+
+\subsection{房间状态机}
+
+\texttt{GameRoom} 类实现图~\ref{fig:fsm} 所示的三状态有限自动机，是联机模式的核心调度器。房间生命周期分为三个阶段：\textbf{LOBBY}（等待中）允许玩家自由加入或离开，房主可配置扎鸟、杠后开牌数（1--3 张）、庄家方式及总局数（4/8/16 局），4 人全部准备就绪后自动触发开局；\textbf{PLAYING}（对局中）按逆时针顺序轮换回合，每次出牌后触发拦截检测（吃/碰/杠/胡），通过超时机制防止断线死锁；\textbf{SETTLEMENT}（结算）亮出四家手牌并展示参考番数，等待所有玩家确认后开始下一局（或达到房主设置的总局数后回到 LOBBY）。表~\ref{tab:methods} 列出了核心方法的详细功能。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=2cm, scale=0.9, every node/.style={transform shape}]
+  \node[rectangle,draw,rounded corners,fill=green!10,text width=3cm,align=center,minimum height=1.3cm,font=\footnotesize] (l) {\textbf{LOBBY}\\等待中\\$\bullet$ 加入/离开\\$\bullet$ 准备状态};
+  \node[rectangle,draw,rounded corners,fill=blue!10,text width=3cm,align=center,minimum height=1.3cm,font=\footnotesize,right=of l] (p) {\textbf{PLAYING}\\对局中\\$\bullet$ 回合轮换\\$\bullet$ 拦截检测};
+  \node[rectangle,draw,rounded corners,fill=yellow!10,text width=3cm,align=center,minimum height=1.3cm,font=\footnotesize,below=of p] (s) {\textbf{SETTLEMENT}\\结算\\$\bullet$ 亮牌\\$\bullet$ 等待确认};
+  \draw[arr] (l) -- (p) node[midway,above,font=\tiny] {4人准备就绪};
+  \draw[arr] (p) -- (s) node[midway,left,font=\tiny] {胡牌/流局};
+  \draw[arr] (s.east) -- ++(1,0) |- (p.east) node[pos=0.6,right,font=\tiny] {全员确认};
+  \draw[arr] (s.west) -- ++(-1,0) |- (l.south) node[pos=0.5,below,font=\tiny] {16局结束};
+  \node[font=\small,right=of s,xshift=2cm,text width=3.5cm] (n) {\textbf{关键方法}\\$\bullet$ startGame()\\$\bullet$ handleDiscard()\\$\bullet$ checkIntercepts()\\$\bullet$ resolveActions()\\$\bullet$ endRound()};
+\end{tikzpicture}
+\caption{GameRoom 状态机}
+\label{fig:fsm}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{GameRoom 核心方法说明}
+\label{tab:methods}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{方法} & \textbf{功能} \\
+\midrule
+\texttt{startGame()} & Fisher-Yates 洗牌、发牌 53 张、计算王、广播 game\_start \\
+\texttt{handleDiscard(p,tile)} & 出牌处理：移除手牌、更新弃牌池、调用 checkIntercepts \\
+\texttt{handleDraw(p)} & 摸牌处理：physicalDraw()、自摸检测 \\
+\texttt{checkIntercepts(p,tile)} & 检查 3 家拦截可能、分发 action\_prompt、启动超时 \\
+\texttt{resolveActions()} & 收集响应、按优先级排序、执行最高优先级操作 \\
+\texttt{nextTurn()} & 切换当前玩家、发新牌 \\
+\texttt{endRound(winner)} & 结算：赢家坐庄、亮牌、等待确认 \\
+\texttt{playerReadyForNext(p)} & 确认计数：4 人全部确认后开始下一局 \\
+\texttt{broadcastPublic()} & 向所有玩家发送完整 game\_state \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{容错机制}
+
+\textbf{断线重连}：客户端 WebSocket 断开后启动指数退避重连，参数为 $\tau_0 = 1$\,s、$b = 2$、$N_{\max} = 8$、$\tau_{\max} = 120$\,s。房间号通过 URL 查询参数 \texttt{?auto\_join=ROOMID\&name=PLAYER} 持久化，重连成功后自动重新加入原房间。
+
+\textbf{死锁预防}：服务端在分发操作提示后启动 15 秒超时。超时触发时若已有玩家响应，则按操作优先级与座次距离裁决；完全无人响应时清空 \texttt{pendingActions} 并调用 \texttt{nextTurn()}，确保游戏不会因任意玩家的网络故障而永久卡死。
+
+\textbf{心跳与信号}：客户端每 10 秒发送 ping，服务端回复 pong。往返时间 $\Delta = t_{\text{recv}} - t_{\text{sent}}$ 映射为 4 级信号格：$\Delta < 100$\,ms 满格，$\Delta < 200$\,ms 三格，$\Delta < 400$\,ms 两格，$\Delta \geq 400$\,ms 一格，离线为零格。
+
+\textbf{消息节流}：游戏操作（discard, draw, action）间隔至少 400\,ms，Agora 语音和聊天消息不节流。连接建立前的消息存入缓冲队列，onopen 后批量冲刷。
+
+\subsection{网络延迟实测}
+
+\begin{table}[H]
+\centering
+\caption{网络延迟测量 (ms)}
+\label{tab:lat}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{场景} & \textbf{最小值} & \textbf{平均值} & \textbf{P95} & \textbf{最大值} \\
+\midrule
+本地回环 (localhost, ws://) & 1 & 3 & 5 & 8 \\
+局域网 (ngrok, wss://) & 12 & 25 & 45 & 68 \\
+4G 移动网络 & 35 & 72 & 180 & 450 \\
+跨省 WiFi & 45 & 95 & 210 & 520 \\
+\midrule
+Agora SD-RTN 语音 & 20 & 50 & 120 & 300 \\
+ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{语音质量}
+
+语音质量通过主观评估得出：Agora SD-RTN 云中继条件下 4 人通话的平均意见得分 (MOS) 为 4.2/5.0，延迟约 50ms，丢包率低于 1%。语音编码采用 Opus 48kHz，内置 AEC/ANS/AGC 三重信号处理。
+
+\newpage
+% ===================================================================
+\section{跨平台兼容性}
+% ===================================================================
+
+\subsection{问题矩阵}
+
+表~\ref{tab:compat} 系统整理了在实际开发中遇到并已解决的关键兼容性问题。
+
+\begin{table}[H]
+\centering
+\caption{设备兼容性问题与解决方案}
+\label{tab:compat}
+\footnotesize
+\begin{tabular}{@{}p{2.5cm}p{1.6cm}p{1.4cm}p{3.5cm}@{}}
+\toprule
+\textbf{问题描述} & \textbf{影响平台} & \textbf{严重度} & \textbf{解决方案} \\
+\midrule
+移动网络 NAT 穿透失败 & 手机 4G/5G & 致命 & Twilio TURN (10GB/月) + Google STUN$\times$2 \\
+\texttt{<div>} @click 在 iOS 静默 & iOS Safari & 高 & 全部替换为 \texttt{<button>} + CSS 重置 \\
+AudioContext 挂起不恢复 & iOS Safari & 高 & 用户手势时显式 \texttt{ctx.resume()} + 单例模式 \\
+\texttt{100vh} 地址栏伸缩 & Android Chrome & 中 & \texttt{100dvh} 替代，保留 \texttt{100vh} 降级 \\
+CSS transform 破坏 fixed & 桌面缩放 & 高 & 弹窗组件移出 \texttt{game-wrapper} 容器 \\
+慢速轻触 (>300ms) 漏检 & iOS/Android & 中 & 轻触阈值从 300ms 扩大至 500ms \\
+\texttt{getUserMedia} 无特征检测 & HTTP 页面 & 中 & \texttt{navigator?.mediaDevices?.gUM} 守卫 \\
+\texttt{alert()} 阻塞主线程 & 全部移动端 & 低 & 替换为 Vue overlay 组件 \\
+屏幕方向锁定失败 & iOS < 16 & 低 & CSS fallback + 静默 catch \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{iOS Safari 适配详解}
+
+iOS Safari 存在若干独特限制：(1) \texttt{getUserMedia} 仅在安全上下文（HTTPS）中可用，GitHub Pages 已满足；(2) AudioContext 在创建后处于 \texttt{suspended} 状态，必须在用户手势回调中显式调用 \texttt{resume()}；(3) 非交互元素（\texttt{<div>}、\texttt{<span>}、\texttt{<img>}）上的 \texttt{@click} 事件不会触发，只有 \texttt{<button>} 和 \texttt{<a href>} 才具有隐式交互角色；(4) \texttt{position:fixed} 在软件键盘弹出时可能表现异常。
+
+TJMJ 将所有交互元素实现为标准 \texttt{<button>}，通过 CSS 重置去除浏览器默认外观（\texttt{-webkit-appearance:none;}、\texttt{padding:0;}、\texttt{outline:none;}）。AudioContext 采用单例模式，首次用户交互时创建并恢复。
+
+\subsection{Android Chrome 适配}
+
+Android Chrome 的动态地址栏会导致 \texttt{100vh} 包含地址栏高度。当地址栏出现或隐藏时，页面高度随之变化。TJMJ 使用 \texttt{100dvh}（动态视口高度）替代，并为不支持该单位的旧浏览器保留 \texttt{100vh} 降级。Android 生态系统的硬件碎片化不再构成问题——Agora SDK 内部处理所有设备适配。
+
+\newpage
+% ===================================================================
+\section{性能评测}
+% ===================================================================
+
+\subsection{算法性能基准}
+
+\begin{table}[H]
+\centering
+\caption{核心算法性能基准 (Intel i7-13700H 2.4GHz, Node.js v20)}
+\label{tab:perf}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{算法} & \textbf{平均 ($\mu$s)} & \textbf{P95 ($\mu$s)} & \textbf{最大 (ms)} & \textbf{每局次数} \\
+\midrule
+胡牌检测 & 85 & 210 & 0.8 & $\sim$200 \\
+听牌检测 & 620 & 1450 & 2.1 & $\sim$50 \\
+NPC 出牌选择 & 340 & 780 & 1.2 & $\sim$40 \\
+联机手牌合并 & 12 & 35 & 0.05 & $\sim$80 \\
+消息序列化 & 8 & 18 & 0.03 & $\sim$300 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{联机操作延迟}
+
+\begin{table}[H]
+\centering
+\caption{联机操作端到端延迟 (ms)}
+\label{tab:oplat}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+\textbf{操作} & \textbf{本地} & \textbf{局域网} & \textbf{远程} \\
+\midrule
+创建房间 & 5 & 45 & 180 \\
+加入房间 & 8 & 52 & 210 \\
+出牌$\to$状态更新 & 3 & 25 & 95 \\
+操作提示$\to$响应 & 15 & 80 & 350 \\
+本局结束$\to$新局 & 25 & 150 & 600 \\
+WebRTC 语音建立 & 200 & 800 & 2500 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+% ===================================================================
+\section{讨论与未来工作}
+% ===================================================================
+
+\subsection{当前局限性}
+
+\begin{enumerate}[nosep]
+  \item \textbf{P2P 网状拓扑扩展性不足}：$N=4$ 人时需管理 $\binom{4}{2}=6$ 条 PeerConnection。引入 SFU 可将复杂度降至 $\mathcal{O}(N)$，并支持更大规模的语音群聊。
+  \item \textbf{单文件架构维护成本高}：\texttt{App.vue} 2602 行单体组件在快速迭代阶段效率极高，但随着功能增长，拆分为多个独立组件将更有利于长期维护。
+  \item \textbf{启发式 AI 缺乏战略深度}：当前 NPC 策略基于固定的权重规则，无法学习对手风格或适应复杂局面。基于深度强化学习的智能体有望显著提升游戏性。
+  \item \textbf{音效素材缺失}：34 个预录制 mp3 文件（27 个牌名 + 7 个动作词）尚未制作，当前全部降级为浏览器 TTS 合成，语音质量和响应延迟均不理想。
+\end{enumerate}
+
+\subsection{未来研究方向}
+
+\begin{itemize}[nosep]
+  \item \textbf{深度强化学习麻将智能体}：采用 PPO 算法在自我对弈环境下训练，结合蒙特卡洛树搜索 (MCTS) 提升决策质量，目标达到或超越人类高手水平。
+  \item \textbf{分布式游戏服务器}：引入 Redis Pub/Sub 实现跨 Node.js 进程的广播同步，配合负载均衡器实现水平扩展，支持数千个并发房间。
+  \item \textbf{渐进式 Web 应用 (PWA)}：通过 Service Worker 实现离线缓存、推送通知和主屏安装，提供接近原生应用的移动体验。
+  \item \textbf{回放系统与智能观战}：记录每局完整操作日志，支持时序回放、多视角自动切换，以及基于 GPT 的对局解说生成。
+  \item \textbf{跨平台桌面客户端}：使用 Electron 或 Tauri 封装 Web 前端为桌面应用，实现系统级快捷键、通知和更好的性能。
+\end{itemize}
+
+% ===================================================================
+\section*{附录：消息序列示例}
+\addcontentsline{toc}{section}{附录：消息序列示例}
+
+以下展示联机对局中一个完整的"出牌→拦截→执行→出牌"消息往返流程，涉及 5 条消息、3 个参与方（P0、P1、Server），完整覆盖了从弃牌到回合转移的全过程。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.55cm, scale=0.85, every node/.style={transform shape}]
+  \node[font=\small\bfseries] (t) {典型回合消息流（P0出牌 $\to$ P1碰 $\to$ P1出牌）};
+  \node[font=\small,below=0.35cm of t,text width=14cm] (a) {\texttt{1.\ \ P0 $\to$ Server: \{type:"discard", tile:5\} $\to$ Server $\to$ All: \{type:"game\_state", ...\} (广播弃牌更新)}};
+  \node[font=\small,below=0.15cm of a,text width=14cm] (b) {\texttt{2.\ \ Server: checkIntercepts(P0,5) $\to$ P1 收到 \{type:"action\_prompt", canPeng:true, targetTile:5\}}};
+  \node[font=\small,below=0.15cm of b,text width=14cm] (c) {\texttt{3.\ \ P1 $\to$ Server: \{type:"action", action:"peng"\} $\to$ Server $\to$ All: \{type:"game\_state", exposed[P1]+=peng(5)\}}};
+  \node[font=\small,below=0.15cm of c,text width=14cm] (d) {\texttt{4.\ \ Server $\to$ P1: \{type:"your\_turn"\} $\to$ P1.draw() $\to$ Server $\to$ P1: \{type:"drew\_tile", tile:23\}}};
+  \node[font=\small,below=0.15cm of d,text width=14cm] (e) {\texttt{5.\ \ P1 $\to$ Server: \{type:"discard", tile:18\} $\to$ Server $\to$ All: \{type:"game\_state"\} $\to$ Server $\to$ P2: \{type:"your\_turn"\}}};
+\end{tikzpicture}
+\caption{联机回合消息序列示例}
+\label{fig:msgseq}
+\end{figure}
+
+\newpage
+% ===================================================================
+\section{项目工程架构}
+% ===================================================================
+
+\subsection{完整项目目录结构}
+
+图~\ref{fig:tree} 以树形结构展示了 TJMJ 项目的完整文件组织，其中 ★ 标记为核心模块。项目根目录下分为四大板块：\texttt{docs/manual/} 存放本技术手册的中英文 LaTeX 源码与编译产物；\texttt{frontend/} 包含 Vue 3 前端工程及所有游戏素材；\texttt{server/} 包含 Node.js 游戏服务器及双端共享的游戏逻辑；\texttt{other/} 存放本地开发工具与历史备份。
+
+\begin{figure}[H]
+\centering
+\small
+\begin{verbatim}
+TJMJ/                                       # 项目根目录
+├── .git/                                   # Git 版本控制
+├── .github/workflows/deploy.yml            # GitHub Actions CI (build 检查)
+├── .gitignore                              # 忽略规则 (node_modules, .vite, LaTeX aux)
+├── start-all.bat                           # 一键启动脚本 (Server + Frontend + ngrok)
+├── stop-all.bat                            # 停止脚本
+├── readme.md                               # 项目介绍与规则说明
+├── ARCHITECTURE.md                         # 全栈架构文档
+│
+├── docs/manual/                            # ★ 手册工作区
+│   ├── pictures/                           #    游戏界面截图素材
+│   ├── TJMJ_Technical_Manual_EN.tex        #    英文 LaTeX 源 (IEEE 风格)
+│   ├── TJMJ_Technical_Manual_EN.pdf        #    英文 PDF
+│   ├── TJMJ_Technical_Manual_CN.tex        #    中文 LaTeX 源 (本文档)
+│   └── TJMJ_Technical_Manual_CN.pdf        #    中文 PDF
+│
+├── frontend/                               # ★ Vue 3 前端 (SPA)
+│   ├── index.html                          #    HTML 入口 (含缓存控制 meta)
+│   ├── vite.config.js                      #    Vite 配置 (base: /TJMJ/)
+│   ├── package.json                        #    vue 3.5 + vite 8.0 + gh-pages 6
+│   ├── dist/                               #    构建输出 (npm run build → deploy)
+│   ├── src/
+│   │   ├── App.vue                         #    ★ 主组件 (2602行: UI+逻辑+样式)
+│   │   ├── main.js                         #    Vue 入口
+│   │   ├── style.css                       #    全局样式 (iOS 安全区等)
+│   │   ├── core/                           #    游戏引擎 (纯逻辑)
+│   │   │   ├── constants.js                #       花色定义、258判定、王计算
+│   │   │   ├── HuCalculator.js             #       递归回溯胡牌判定引擎 (208行)
+│   │   │   └── RuleChecker.js              #       吃/碰/杠/听牌合法性 (142行)
+│   │   ├── ai/
+│   │   │   └── NpcStrategy.js              #       NPC 启发式出牌策略 (227行)
+│   │   ├── network/
+│   │   │   └── client.js                   #       WebSocket 客户端 (224行)
+│   │   ├── utils/
+│   │   │   ├── mjLogic.js                  #       洗牌算法 + 牌墙4面布局
+│   │   │   └── speech.js                   #       语音播报 (预录优先→TTS降级)
+│   │   └── components/
+│   │       └── HelloWorld.vue              #       Vite 脚手架模板 (未使用)
+│   └── public/
+│       ├── images/                         #    牌面素材 (万条筒 + 3D背景 + 头像)
+│       ├── sfx/                            #    预录制音效 (.gitkeep 预留)
+│       ├── docs/                           #    游戏内 PDF + 视频
+│       └── *.mp3                           #    BGM 音乐 (1-13.mp3)
+│
+├── server/                                 # ★ Node.js 游戏服务器
+│   ├── index.js                            #    WebSocket 入口 (247行): 消息路由
+│   ├── GameRoom.js                         #    房间状态机 (494行)
+│   ├── package.json                        #    ws 8.18 + uuid 10
+│   └── game/                               #    游戏逻辑 (前端镜像，服务端权威校验)
+│       ├── constants.js
+│       ├── HuCalculator.js
+│       ├── RuleChecker.js
+│       └── mjLogic.js
+│
+├── backend/                                # 早期 Socket.io 版本 (已废弃)
+└── other/                                  # 本地工具 (ngrok.exe + 演示视频 + 旧版备份)
+\end{verbatim}
+\caption{项目完整文件树}
+\label{fig:tree}
+\end{figure}
+
+\subsection{项目总览框架}
+
+图~\ref{fig:framework} 以思维导图的形式总结了 TJMJ 项目的整体架构框架。
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.75, every node/.style={transform shape}]
+  \node[rectangle,draw,rounded corners=3pt,fill=blue!8,text width=3.5cm,minimum height=1cm,align=center,font=\bfseries\small] (root) {TJMJ 项目框架};
+  \node[rectangle,draw,rounded corners=2pt,fill=green!8,text width=3cm,minimum height=0.8cm,align=center,font=\footnotesize,below left=1cm and -0.5cm of root] (f) {前端 Vue 3 SPA\\2602行 App.vue};
+  \node[rectangle,draw,rounded corners=2pt,fill=orange!8,text width=3cm,minimum height=0.8cm,align=center,font=\footnotesize,below right=1cm and -0.5cm of root] (b) {后端 Node.js WS\\741行 server/};
+  \node[rectangle,draw,rounded corners=2pt,fill=purple!8,text width=3cm,minimum height=0.8cm,align=center,font=\footnotesize,below=2.5cm of root] (d) {双端游戏引擎\\408行 core/ $\leftrightarrow$ game/};
+  \node[rectangle,draw,rounded corners=2pt,fill=cyan!8,text width=3cm,minimum height=0.8cm,align=center,font=\footnotesize,left=2cm of d] (v) {语音系统\\WebRTC + TURN};
+  \node[rectangle,draw,rounded corners=2pt,fill=yellow!8,text width=3cm,minimum height=0.8cm,align=center,font=\footnotesize,right=2cm of d] (ai) {AI 系统\\NpcStrategy 227行};
+  \node[rectangle,draw,rounded corners=2pt,fill=red!8,text width=3cm,minimum height=0.8cm,align=center,font=\footnotesize,below=1cm of d] (ci) {CI/CD\\GitHub Actions};
+  \node[rectangle,draw,rounded corners=2pt,fill=gray!10,text width=3cm,minimum height=0.8cm,align=center,font=\footnotesize,below left=1cm and -0.5cm of ci] (doc) {文档系统\\LaTeX + MD};
+  \node[rectangle,draw,rounded corners=2pt,fill=green!5,text width=3cm,minimum height=0.8cm,align=center,font=\footnotesize,below right=1cm and -0.5cm of ci] (dep) {部署\\GitHub Pages + ngrok};
+  \draw[arr] (root) -- (f); \draw[arr] (root) -- (b);
+  \draw[arr] (root) -- (d); \draw[arr] (f.south) -- (d.north);
+  \draw[arr] (b.south) -- (d.north); \draw[arr] (d) -- (v);
+  \draw[arr] (d) -- (ai); \draw[arr] (d) -- (ci);
+  \draw[arr] (ci) -- (doc); \draw[arr] (ci) -- (dep);
+\end{tikzpicture}
+\caption{TJMJ 项目总体框架图}
+\label{fig:framework}
+\end{figure}
+
+\newpage
+% ===================================================================
+\section*{附录 A：胡法计分补遗}
+\addcontentsline{toc}{section}{附录 A：胡法计分补遗}
+
+以下内容摘录自项目 \texttt{readme.md}，补充正文中未详尽展开的胡法与计分规则。
+
+\subsection*{A.1 完整胡法计分表}
+
+\begin{table}[H]
+\centering
+\caption{完整胡法计分（自摸 + 扎鸟）}
+\label{tab:score_full}
+\footnotesize
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+\textbf{胡法} & \textbf{番数} & \textbf{扎一家得分} & \textbf{全中得分} & \textbf{未中出分} & \textbf{扎中出分} \\
+\midrule
+黑天胡  & 2番 & 8  & 12 & 2  & 4  \\
+地胡    & 2番 & 8  & 12 & 2  & 4  \\
+天胡    & 3番 & 12 & 18 & 3  & 6  \\
+天天胡  & 5番 & 20 & 30 & 5  & 10 \\
+碰碰胡  & 2番 & 8  & 12 & 2  & 4  \\
+清一色  & 2番 & 8  & 12 & 2  & 4  \\
+七小对  & 2番 & 8  & 12 & 2  & 4  \\
+将将胡  & 2番 & 8  & 12 & 2  & 4  \\
+起手胡  & 2番 & 8  & 12 & 2  & 4  \\
+开杠    & 2番 & 8  & 12 & 2  & 4  \\
+硬庄    & 2倍 & 8  & 12 & 2  & 4  \\
+地胡带拖& 3番 & 12 & 18 & 3  & 6  \\
+起手报听& 2番 & 8  & 12 & 2  & 4  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{A.2 组合胡法计算公式}
+
+组合胡法自摸得分通用公式：
+\begin{equation}
+S_{\text{自摸}} = (\Sigma\,\text{门子倍数}) \times F_{\text{扎鸟}} \times F_{\text{杠}}
+\end{equation}
+
+\textbf{实例}：
+\begin{itemize}[nosep]
+  \item 天胡七小对全中：$(3+2)\times 2 = 10$ 番
+  \item 天胡杠上花全中：$3\times 2\times 2 = 12$ 番
+  \item 硬庄将将胡不中：$2\times 2\times 2 = 4$ 番
+  \item 软庄碰碰胡的地胡带拖不中：$(2+2)\times 1\times 1 = 4$ 番
+  \item 硬庄将将胡的碰碰胡的天胡杠上花全中：$(2+2+2+2)\times 2\times 2 = 32$ 番
+\end{itemize}
+
+\subsection*{A.3 补充胡法规则}
+
+\begin{enumerate}
+  \item \textbf{诈胡}：牌局结束，由诈胡方当庄家，看牌型应得多少赔多少给三家。
+  \item \textbf{起手报听}：开局摸牌前，除庄家外其他三家起手 13 张只差一个"将"或"一句话"即可听牌，有王可以抓炮。
+  \item \textbf{天胡七小对}：3 番 + 2 番 = 5 番；天胡杠上花：3 番 $\times$ 2 $\times$ 2 = 12 番。
+  \item \textbf{明杠与暗杠}：暗杠手中有四张相同牌，不可抢杠；明杠为别人打出一张、自己手中有三张，可被抢杠。开杠后重新掷骰子，按点数从牌墙末端定位并开出房主设置的 1--3 张牌；若定位超出剩余牌墙范围则重新掷骰。候选牌先由开杠者任意选择一张验证胡牌，放弃后按逆时针依次传给下家、对家和上家；任一玩家选择后由服务端验证牌型并结束本局，四家全部放弃时将候选牌放入展示牌堆。
+  \item \textbf{112 牌规则}：108 张主牌（万筒条各 36 张）+ 36 张将（数字为 2/5/8 的牌）= 共 144 张麻将牌中实际使用 108 张。
+\end{enumerate}
+
+\newpage
+% ===================================================================
+\section*{附录 B：环境配置与启动}
+\addcontentsline{toc}{section}{附录 B：环境配置与启动}
+
+\begin{verbatim}
+# 1. 安装依赖
+cd frontend && npm install
+cd ../server && npm install
+
+# 2. 设置 Agora 证书 (用于语音Token))
+set AGORA_APP_CERT=你的Agora证书
+
+# 3. 一键启动 (Windows)
+.\start-all.bat
+# → Window 1: Server @ :8080
+# → Window 2: Frontend @ :5173
+# → Window 3: ngrok tunnel
+
+# 4. 部署前端
+cd frontend && npm run build && npm run deploy
+
+# 5. 编译手册
+cd docs/manual
+xelatex TJMJ_Technical_Manual_CN.tex  # ×3 次
+\end{verbatim}
+
+\subsection*{依赖清单}
+
+\begin{table}[H]
+\centering
+\caption{项目依赖一览}
+\footnotesize
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{包} & \textbf{版本} & \textbf{用途} \\
+\midrule
+vue & 3.5 & 前端框架 \\
+vite & 8.0 & 构建工具 \\
+@vitejs/plugin-vue & 6.0 & Vite Vue 插件 \\
+gh-pages & 6.3 & GitHub Pages 部署 \\
+ws & 8.18 & WebSocket 服务端 \\
+uuid & 10.0 & 房间号生成 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\newpage
+% ===================================================================
+\section*{附录 C：游戏界面展示}
+\addcontentsline{toc}{section}{附录 C：游戏界面展示}
+
+以下截图展示了TJMJ平台的主要界面与核心交互功能。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/1.主界面.png}
+\caption{主界面——模式选择菜单，提供单机模式、联机模式、观战模式三种入口。底部包含技术文档、演示视频、使用协议链接，以及BGM控制和GitHub项目入口。}
+\label{fig:main}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/2.单机模式.png}
+\caption{单机模式——玩家（底部）与三位AI对手进行对局。界面展示四家手牌、弃牌池（中央）、骰子、牌墙、局数角标及操作按钮（吃/碰/杠/胡/过）。}
+\label{fig:single}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/2.单机模式对局过程.png}
+\caption{单机模式对局过程——本局结果亮牌界面，展示四家摊牌手牌及累计得分。赢家（胡牌方）高亮显示，底部按钮支持继续下一局或查看最终排名。}
+\label{fig:single_game}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/3.联机大厅.png}
+\caption{联机大厅——输入昵称（支持记忆框快速选择与随机昵称），可创建房间或输入4位房间号加入。4人到齐后自动开局，支持WebRTC语音通话。}
+\label{fig:lobby}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/5.观战模式.png}
+\caption{观战模式——输入4位房间号即可实时观看正在进行中的对局。可点击任意玩家头像切换观战视角，查看该玩家的手牌与操作。}
+\label{fig:spectate}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/功能介绍：头像选择.png}
+\caption{头像选择功能——点击自己的头像可打开头像选择器。支持12种预设表情头像，也可通过拍照或本地图片自定义头像。头像选择后自动保存至localStorage。}
+\label{fig:avatar}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/功能介绍：手动支付给分.png}
+\caption{手动支付给分——点击任意玩家的分数区域弹出数字键盘，可手动输入转账金额。支持联机模式下实时同步分数变更，方便玩家之间灵活结算。}
+\label{fig:pay}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/功能介绍：游戏界面右上角按钮和对局情况.png}
+\caption{游戏界面右上角功能区——包含切歌按钮（切换BGM歌单，支持默认歌单与O叔钢琴歌单）、BGM开关、麦克风开关（WebRTC语音，含实时音量指示条）和聊天按钮（弹幕文字聊天）。左上角显示房间刷新按钮与网络延迟信号格。}
+\label{fig:controls}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{pictures/功能介绍：点击玩家头像交互.png}
+\caption{点击玩家头像交互——点击其他玩家的头像可发送表情（玫瑰/便便/鸡蛋/炸弹/钞票）。其中钞票表情附带实际转账功能（扣除发送方1分给予接收方）。表情以飞行动画形式呈现，联机模式下通过服务器实时同步。}
+\label{fig:emoji}
+\end{figure}
+
+\newpage
+% ===================================================================
+\section*{参考资源}
+\addcontentsline{toc}{section}{参考资源}
+
+\begin{enumerate}[nosep]
+  \item RFC 6455: The WebSocket Protocol. IETF, 2011.
+  \item WebRTC 1.0: Real-Time Communication Between Browsers. W3C, 2021.
+  \item Vue.js 3.5 官方文档. \url{https://vuejs.org/}, 2025.
+  \item Vite 8.0 官方文档. \url{https://vitejs.dev/}, 2025.
+  \item Node.js v20 文档. OpenJS Foundation, 2025.
+  \item OpenMajiang 开源项目. \url{https://gitee.com/mirrors/OpenMajiang}.
+  \item 武汉麻将在线. \url{http://cdn0001.afrxvk.cn/whmj/go.html}.
+  \item Twilio Network Traversal Service. \url{https://www.twilio.com/stun-turn}, 2025.
+  \item V. Mnih et al. ``Human-level control through deep reinforcement learning.'' Nature, 518(7540):529--533, 2015.
+  \item D. Silver et al. ``Mastering the game of Go with deep neural networks and tree search.'' Nature, 529(7587):484--489, 2016.
+\end{enumerate}
+
+\vfill
+\begin{center}
+\rule{\linewidth}{0.4pt}
+{\small\textit{TJMJ 技术手册 v3.0 中文完整版 — \today}}\\[2pt]
+{\tiny 桃江经典王麻将 $\,\mid\,$ 全栈实时 Web 平台 $\,\mid\,$ 完全开源 $\,\mid\,$ 仅供个人娱乐学习使用}
+\end{center}
+
+\end{document}

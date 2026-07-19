@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  <meta name="description" content="TJMJ: A Full-Stack Web-Based Taojiang Classic Wang Mahjong Platform">
+  <meta name="keywords" content="Mahjong, Agora, Vue 3, Node.js, Multiplayer, Real-time, Taojiang">
+  <title>TJMJ</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect fill='%23f5f0e0' width='64' height='64' rx='8' stroke='%23c8a84e' stroke-width='2'/%3E%3Ctext fill='%23c41e1e' font-size='40' font-family='serif' font-weight='bold' text-anchor='middle' x='32' y='46'%3E發%3C/text%3E%3C/svg%3E">
+  <style>
+    :root {
+      --g1: #0d2b0d; --g2: #1a472a; --g3: #2d5a2d; --g4: #3a6b3a;
+      --accent: #4CAF50; --gold: #d4a853;
+      --bg: #f6f8f6; --card: #fff; --text: #333; --muted: #666; --border: #d8e8d8;
+      --radius: 10px; --max-w: 880px;
+    }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body { font-family: -apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans SC',sans-serif; background:var(--bg); color:var(--text); line-height:1.65; }
+    .hero {
+      background: linear-gradient(160deg, var(--g1) 0%, var(--g2) 30%, var(--g3) 60%, var(--g2) 100%);
+      color:#fff; text-align:center; min-height:100vh; min-height:100dvh;
+      display:flex; flex-direction:column; justify-content:center; align-items:center;
+      padding:30px 24px 50px; position:relative; overflow:hidden;
+    }
+    .hero::before {
+      content:''; position:absolute; top:-50%; left:-50%; width:200%; height:200%;
+      background: radial-gradient(circle at 30% 40%, rgba(255,255,255,.03) 0%, transparent 50%),
+                  radial-gradient(circle at 70% 60%, rgba(255,215,0,.04) 0%, transparent 40%);
+      pointer-events:none;
+    }
+    .hero>* { position:relative; z-index:1; }
+    .hero h1 { font-size:clamp(2.4em,6vw,4em); font-weight:900; margin-bottom:10px; letter-spacing:2px; display:flex; align-items:center; justify-content:center; gap:10px; }
+    .hero h1 .mj {
+      display:inline-flex; align-items:center; justify-content:center; width:1em; height:1em;
+      background:linear-gradient(180deg, #fefdf6 0%, #f5f0e0 30%, #e8dfc8 60%, #ddd4b8 100%);
+      border-radius:4px; color:#c41e1e; font-family:'KaiTi','STKaiti','SimSun',serif;
+      font-size:.7em; font-weight:900; line-height:1;
+      box-shadow:inset 1px 1px 0 #fff,inset -1px -1px 2px rgba(0,0,0,.12),1px 2px 0 #b8a880,2px 4px 8px rgba(0,0,0,.3);
+      text-shadow:1px 1px 0 rgba(255,255,255,.5);
+    }
+    .hero .subtitle { font-size:clamp(.9em,1.8vw,1.1em); opacity:.9; margin-bottom:18px; font-weight:700; max-width:640px; }
+    .hero .authors { font-size:clamp(.74em,1.2vw,.85em); opacity:.7; margin-bottom:4px; line-height:1.6; max-width:650px; }
+    .hero .affil { font-size:clamp(.66em,1vw,.76em); opacity:.55; margin-bottom:22px; }
+    .hero .links { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; }
+    .hero .links a { display:inline-flex; align-items:center; gap:6px; padding:7px 18px; border-radius:30px; font-size:.8em; font-weight:600; text-decoration:none; transition:all .25s; border:2px solid rgba(255,255,255,.3); color:#fff; }
+    .hero .links a:hover { background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.6); transform:translateY(-1px); }
+    .hero .links .primary { background:var(--gold); color:var(--g1); border-color:var(--gold); font-weight:700; }
+    .hero .links .primary:hover { background:#e8c46c; transform:translateY(-2px); box-shadow:0 4px 16px rgba(212,168,83,.4); }
+    .hero .scroll-hint { position:absolute; bottom:28px; left:50%; transform:translateX(-50%); font-size:1.4em; opacity:.45; animation:bounce 2s infinite; z-index:1; }
+    @keyframes bounce { 0%,100%{transform:translateX(-50%) translateY(0)} 50%{transform:translateX(-50%) translateY(10px)} }
+
+    .container { max-width:var(--max-w); margin:0 auto; padding:0 24px; }
+    section { padding:32px 0; }
+    section h2 { font-size:1.35em; font-weight:700; margin-bottom:14px; color:var(--g2); border-bottom:2px solid var(--border); padding-bottom:7px; }
+    section h3 { font-size:1.05em; font-weight:600; margin:16px 0 8px; color:var(--g3); }
+    .abstract { background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:22px 26px; }
+    .abstract p { font-size:.9em; color:#444; line-height:1.7; }
+
+    .features { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:12px; margin-top:12px; }
+    .feature-card { background:var(--card); border:1px solid var(--border); border-left:4px solid var(--accent); border-radius:8px; padding:16px 18px; transition:transform .15s,box-shadow .15s; }
+    .feature-card:hover { transform:translateY(-2px); box-shadow:0 4px 12px rgba(0,0,0,.06); }
+    .feature-card h4 { font-size:.95em; margin-bottom:5px; color:var(--g2); }
+    .feature-card p { font-size:.82em; color:var(--muted); line-height:1.5; }
+
+    .stats { display:flex; justify-content:center; gap:32px; flex-wrap:wrap; margin:16px 0; }
+    .stat { text-align:center; }
+    .stat .num { font-size:2em; font-weight:800; color:var(--accent); }
+    .stat .label { font-size:.78em; color:var(--muted); margin-top:1px; }
+
+    .tech-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:7px; margin-top:10px; }
+    .tech-item { background:var(--card); border:1px solid var(--border); border-radius:7px; padding:10px 12px; text-align:center; font-size:.8em; }
+    .tech-item strong { display:block; color:var(--g2); margin-bottom:1px; font-size:.95em; }
+
+    .bibtex { background:#f0f6f0; border:1px solid var(--border); border-radius:8px; padding:16px 20px; font-family:'Courier New',monospace; font-size:.76em; overflow-x:auto; line-height:1.45; }
+    .bibtex pre { margin:0; white-space:pre-wrap; word-break:break-all; }
+
+    .footer { text-align:center; padding:22px 20px; color:var(--muted); font-size:.78em; border-top:1px solid var(--border); margin-top:28px; line-height:1.6; }
+
+    .screenshots { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-top:10px; }
+    .screenshots img { width:100%; border-radius:8px; box-shadow:0 2px 8px rgba(0,0,0,.06); }
+
+    @media(max-width:640px){
+      .hero { min-height:100vh; min-height:100dvh; padding:28px 14px; }
+      .hero h1 { font-size:2em; }
+      .hero .links a { padding:7px 14px; font-size:.76em; }
+      .stats { gap:20px; }
+      .stat .num { font-size:1.6em; }
+    }
+    .arch-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:10px; }
+    .arch-item { text-align:center; }
+    .arch-item .lbl { font-size:.76em; color:var(--muted); margin-bottom:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .arch-item .img-box { width:100%; aspect-ratio:4/3; overflow:hidden; border-radius:8px; box-shadow:0 2px 10px rgba(0,0,0,.07); background:#e8f0e8; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+    .arch-item img { width:100%; height:100%; object-fit:contain; transition:transform .2s; }
+    .arch-item img:hover { transform:scale(1.06); }
+    @media(max-width:700px){ .arch-grid { grid-template-columns:repeat(2,1fr); } }
+    @media(max-width:480px){ .arch-grid { grid-template-columns:1fr; } }
+    .screenshots .img-box { width:100%; aspect-ratio:16/9; overflow:hidden; border-radius:8px; box-shadow:0 2px 10px rgba(0,0,0,.07); background:#e8f0e8; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+    .screenshots img { width:100%; height:100%; object-fit:contain; transition:transform .2s; }
+    .screenshots img:hover { transform:scale(1.05); }
+    .lightbox { display:none; position:fixed; top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.92);z-index:9999;align-items:center;justify-content:center; }
+    .lightbox.show { display:flex; }
+    .lightbox img { max-width:95vw; max-height:95vh; border-radius:8px; }
+    .lightbox .close { position:absolute;top:16px;right:24px;color:#fff;font-size:2em;cursor:pointer; }
+  
+    @keyframes mahjongRain { 0% { transform:translateY(-10vh) rotate(0deg); opacity:1; } 100% { transform:translateY(110vh) rotate(360deg); opacity:.3; } }
+    .mj-rain { position:fixed; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:0; overflow:hidden; }
+    .mj-drop { position:absolute; font-size:1.8em; animation:mahjongRain linear infinite; }
+  </style>
+</head>
+<body>
+
+<header class="hero">
+  <h1><span class="mj">發</span> TJMJ</h1>
+  <div class="subtitle">Taojiang Classic Wang Mahjong — Full-Stack Real-Time Web Mahjong Platform</div>
+  <div class="authors">
+    Jintian Xia &middot; Siyuan Liu &middot; Jianghong Xiang &middot; Zhuangwei Zeng &middot;
+    Jian Hu &middot; Yangyang Song &middot; Hao Wen &middot; Xiaobing Yang &middot; Erma Li
+  </div>
+  <div class="affil">TJMJ Lab, Taojiang, Hunan, China &ensp; | &ensp; Corresponding Author: Jaijai C</div>
+  <div class="links">
+    <a href="https://jaijaic.github.io/TJMJ/" target="_blank" class="primary">🎮 Play Online</a>
+    <a href="https://github.com/JaijaiC/TJMJ" target="_blank"><svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg> GitHub</a>
+    <a href="TJMJ_CN.pdf" target="_blank">📄 CN Manual</a>
+    <a href="TJMJ_EN.pdf" target="_blank">📄 EN Manual</a>
+  </div>
+  <div class="scroll-hint">↓</div>
+</header>
+
+<section class="container">
+  <h2>📝 Abstract</h2>
+  <div class="abstract">
+    <p>
+      Taojiang Classic Wang Mahjong (TJMJ) is a full-stack web-based mahjong gaming platform designed for the Taojiang region of Hunan Province. The project fully implements the core rule system — <strong>dynamic wildcard (Ban Wang)</strong>, <strong>Zha Niao multiplier</strong> scoring, <strong>Menzi cumulative fan</strong> patterns — supporting <strong>single-player AI</strong>, <strong>four-player online</strong>, and <strong>spectator</strong> modes.
+      The architecture uses <strong>Vue 3</strong> + <strong>Vite 8</strong> frontend, <strong>Node.js WebSocket</strong> server, and <strong>Agora SD-RTN</strong> cloud voice (10,000 min/month free). Frontend on GitHub Pages, backend via ngrok TCP tunnel.
+      Core algorithms include an <strong>O(3<sup>k</sup>)</strong> recursive backtracking winning-hand engine (sub-ms runtime), heuristic NPC strategy, and count-difference hand-tile sync.
+      Fully open-source (~4,200 lines), with bilingual manuals: Chinese (30pp) and English (29pp).
+    </p>
+  </div>
+</section>
+
+<section class="container">
+  <h2>📊 Project Overview</h2>
+  <div class="stats">
+    <div class="stat"><div class="num">4,244</div><div class="label">Lines of Code</div></div>
+    <div class="stat"><div class="num">12</div><div class="label">Core Files</div></div>
+    <div class="stat"><div class="num">30</div><div class="label">Message Types</div></div>
+    <div class="stat"><div class="num">17</div><div class="label">Win Types</div></div>
+    <div class="stat"><div class="num">30</div><div class="label">Manual Pages</div></div>
+  </div>
+</section>
+
+<section class="container">
+  <h2>✨ Key Features</h2>
+  <div class="features">
+    <div class="feature-card"><h4>🀄 Taojiang Rules</h4><p>Ban Wang wildcard · Zha Niao multiplier · Menzi cumulative fan · 108-tile deck, faithful to local play.</p></div>
+    <div class="feature-card"><h4>🌐 Full-Stack Web</h4><p>Vue 3 + Vite 8 frontend · Node.js ws server · JSON/WebSocket real-time · GitHub Pages deploy.</p></div>
+    <div class="feature-card"><h4>🎙️ Cloud Voice</h4><p>Agora SD-RTN relay · Opus 48kHz · 10K min/month free · No P2P NAT issues.</p></div>
+    <div class="feature-card"><h4>🤖 Smart NPC</h4><p>Heuristic AI: ting-priority · weighted scoring · defense · chi/peng decisions.</p></div>
+    <div class="feature-card"><h4>📱 Cross-Platform</h4><p>iOS Safari · Android dvh · Desktop scaling · Touch drag-drop · Auto-reconnect.</p></div>
+    <div class="feature-card"><h4>🔧 Dev-Friendly</h4><p>Open-source · Bilingual docs · TiKZ diagrams · Pseudocode · One-click launch.</p></div>
+  </div>
+</section>
+
+<section class="container">
+  <h2>🛠️ Tech Stack</h2>
+  <div class="tech-grid">
+    <div class="tech-item"><strong>Vue 3.5</strong>Frontend</div>
+    <div class="tech-item"><strong>Vite 8.0</strong>Build</div>
+    <div class="tech-item"><strong>Node.js</strong>Server</div>
+    <div class="tech-item"><strong>ws 8.18</strong>WebSocket</div>
+    <div class="tech-item"><strong>Agora</strong>Voice</div>
+    <div class="tech-item"><strong>Pages</strong>Deploy</div>
+    <div class="tech-item"><strong>ngrok</strong>Tunnel</div>
+    <div class="tech-item"><strong>Speech</strong>TTS</div>
+    <div class="tech-item"><strong>Audio</strong>BGM</div>
+    <div class="tech-item"><strong>Actions</strong>CI</div>
+    <div class="tech-item"><strong>LaTeX</strong>Manual</div>
+    <div class="tech-item"><strong>Token</strong>Auth</div>
+  </div>
+</section>
+
+<section class="container">
+  <h2>🏗️ System Architecture</h2>
+  <div class="arch-grid">
+    <div class="arch-item"><div class="lbl">System Architecture Overview</div><div class="img-box" onclick="zoom(this)"><img src="images/1.System Architecture Overview.png" alt="Architecture"></div></div>
+    <div class="arch-item"><div class="lbl">Frontend Component Graph</div><div class="img-box" onclick="zoom(this)"><img src="images/2.Frontend Component Dependency Graph.png" alt="Frontend"></div></div>
+    <div class="arch-item"><div class="lbl">Communication Protocol Stack</div><div class="img-box" onclick="zoom(this)"><img src="images/4.Communication Protocol Stack.png" alt="Protocol"></div></div>
+    <div class="arch-item"><div class="lbl">Backend Service Architecture</div><div class="img-box" onclick="zoom(this)"><img src="images/3. Backend Service Architecture.png" alt="Backend"></div></div>
+    <div class="arch-item"><div class="lbl">Agora Cloud Voice</div><div class="img-box" onclick="zoom(this)"><img src="images/5.Agora Cloud Voice Architecture.png" alt="Voice"></div></div>
+    <div class="arch-item"><div class="lbl">Deployment Architecture</div><div class="img-box" onclick="zoom(this)"><img src="images/6.Deployment Architecture.png" alt="Deploy"></div></div>
+  </div>
+</section>
+
+<section class="container">
+  <h2>🖼️ Interface</h2>
+  <div class="screenshots">
+    <div><div class="lbl">Main Menu</div><div class="img-box" onclick="zoom(this)"><img src="images/Main Menu.png" alt="Main Menu"></div></div>
+    <div><div class="lbl">Game Interface</div><div class="img-box" onclick="zoom(this)"><img src="images/Game Interface.jpg" alt="Game Interface"></div></div>
+    <div><div class="lbl">Round Settlement</div><div class="img-box" onclick="zoom(this)"><img src="images/Settlement.png" alt="Settlement"></div></div>
+  </div>
+</section>
+<section class="container">
+  <h2>📚 Citation</h2>
+  <p style="color:var(--muted);font-size:.85em;margin-bottom:10px;">If you reference this project, please cite:</p>
+  <div class="bibtex">
+    <pre>@techreport{tjmj2025,
+  title     = {{TJMJ}: A Full-Stack Web-Based Taojiang Classic Wang Mahjong Platform},
+  author    = {Jintian Xia and Siyuan Liu and Jianghong Xiang and Zhuangwei Zeng
+               and Jian Hu and Yangyang Song and Hao Wen and Xiaobing Yang
+               and Erma Li and Jaijai C},
+  year      = {2025},
+  url       = {https://jaijaic.github.io/TJMJ/}
+}</pre>
+  </div>
+</section>
+
+<div class="lightbox" id="lb" onclick="this.classList.remove('show')"><span class="close">&times;</span><img id="lb-img" src="" alt=""></div>
+<script>function zoom(el){var s=el.querySelector('img').src;document.getElementById('lb-img').src=s;document.getElementById('lb').classList.add('show')}</script>
+<footer class="footer">
+  <p>TJMJ &copy; 2024–2026 · Fully Open Source · For Personal Entertainment &amp; Education Only</p>
+  <p style="margin-top:6px;">Template: <a href="https://github.com/eliahuhorwitz/Academic-project-page-template">Academic Project Page</a></p>
+</footer>
+
+<div class="mj-rain">
+    <span class="mj-drop" style="left:5%;animation-duration:8s;animation-delay:0s">🀫</span>
+    <span class="mj-drop" style="left:15%;animation-duration:10s;animation-delay:2s">🀀</span>
+    <span class="mj-drop" style="left:25%;animation-duration:7s;animation-delay:4s">🀁</span>
+    <span class="mj-drop" style="left:35%;animation-duration:11s;animation-delay:1s">🀂</span>
+    <span class="mj-drop" style="left:45%;animation-duration:9s;animation-delay:3s">🀃</span>
+    <span class="mj-drop" style="left:55%;animation-duration:8s;animation-delay:5s">🀄</span>
+    <span class="mj-drop" style="left:65%;animation-duration:12s;animation-delay:0s">🀅</span>
+    <span class="mj-drop" style="left:75%;animation-duration:7s;animation-delay:2s">🀆</span>
+    <span class="mj-drop" style="left:85%;animation-duration:10s;animation-delay:4s">🀇</span>
+    <span class="mj-drop" style="left:92%;animation-duration:9s;animation-delay:1s">🀈</span>
+  </div>
+</body>
+</html>

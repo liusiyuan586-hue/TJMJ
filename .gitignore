@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Vite cache
+.vite/
+
+# Local tools (ngrok etc.)
+other/
+
+# LaTeX auxiliary files
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
