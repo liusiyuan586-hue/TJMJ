@@ -2,12 +2,22 @@
 import { WebSocketServer } from 'ws';
 import { GameRoom } from './GameRoom.js';
 import crypto from 'crypto';
+import { createServer } from 'http';
 
 const PORT = process.env.PORT || 8080;
-const wss = new WebSocketServer({ port: PORT });
+const httpServer = createServer((req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify({ ok: true, service: 'TJMJ WebSocket server' }));
+});
+const wss = new WebSocketServer({ server: httpServer });
 const rooms = new Map();
 
-console.log(`🀄 TJMJ 服务器已启动，端口 ${PORT}`);
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`🀄 TJMJ 服务器已启动，端口 ${PORT}`);
+});
 
 // === Twilio TURN 凭据生成（24h 有效，启动时算一次） ===
 // 设置环境变量: set TWILIO_ACCOUNT_SID=xxx && set TWILIO_AUTH_TOKEN=xxx
