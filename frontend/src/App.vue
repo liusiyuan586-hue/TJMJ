@@ -377,6 +377,7 @@
           <button class="action-btn peng" :class="{ 'active': actionState.canPeng }" @click="handlePeng">碰</button>
           <button class="action-btn gang" :class="{ 'active': actionState.canGang }" @click="handleGang">杠</button>
           <button class="action-btn hu" :class="{ 'active': actionState.canHu || (gameState.currentPlayerIndex === 0 && gameState.handTiles.length % 3 === 2) }" @click="handleHu">胡</button>
+          <button class="action-btn ting" v-if="actionState.canTing" :class="{ 'active': actionState.canTing }" @click="handleTing">听</button>
           <button class="action-btn sort active" @click="sortHandTiles" title="一键理牌；也可以直接拖动手牌自由排序">理</button>
           <button class="action-btn tuo" :class="{ 'active': tuoguan }" @click="toggleTuoguan" title="托管自动出牌">托</button>
           <button class="action-btn pass active" v-if="actionState.isWaiting" @click="passAction">过</button>
@@ -844,7 +845,8 @@ const sendEmoji = (icon) => {
 
 const actionState = reactive({
   isWaiting: false, targetTile: null, sourceIndex: -1,
-  canChi: false, chiCombinations: [], canPeng: false, canGang: false, canHu: false
+  canChi: false, chiCombinations: [], canPeng: false, canGang: false, canHu: false,
+  canTing: false,
 });
 // 开杠后锁定当时的听牌集合；非空时只能摸什么打什么，且不能再吃、碰、普通杠。
 let singleGangLocks = [null, null, null, null];
@@ -858,6 +860,7 @@ const clearActionState = () => {
   actionState.canPeng = false;
   actionState.canGang = false;
   actionState.canHu = false;
+  actionState.canTing = false;
 };
 const getSelfGangOptions = (playerIndex, hand) => singleGangLocks[playerIndex] ? [] : [
   ...RuleChecker.canBuGang(hand, gameState.exposed[playerIndex] || [], gameState.wangTile)
@@ -1771,6 +1774,7 @@ const startRound = () => {
   actionState.isWaiting = false;
   actionState.targetTile = null;
   actionState.canChi = actionState.canPeng = actionState.canGang = actionState.canHu = false;
+  actionState.canTing = false;
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   singleGangLocks = [null, null, null, null];
@@ -1854,6 +1858,14 @@ const startRound = () => {
       gameState.npcFirstTurnTing[p] = true;
       console.log(`【起手报听】${gameState.players[p].name} 起手听牌！`);
     }
+  }
+  if (dealer !== 0 && gameState.handTiles.length === 13) {
+    const playerTingTiles = RuleChecker.getTingTiles(
+      gameState.handTiles,
+      gameState.wangTile,
+      gameState.exposed[0],
+    );
+    actionState.canTing = playerTingTiles.length > 0;
   }
 };
 
@@ -2193,7 +2205,7 @@ const npcPlayPhase = (playerIndex) => {
 
 const handleTileDiscarded = (sourceIndex, targetTile) => {
   if (gameMode.value === 'multi') return; // 联机模式由服务器处理
-  let intercepts = { hu: [], gang: [], peng: [], chi: [] };
+  const candidates = [];
   singleInterceptFallback = null;
   actionState.chiCombinations = [];
 
@@ -2204,23 +2216,26 @@ const handleTileDiscarded = (sourceIndex, targetTile) => {
     const huCheck = checkSinglePlayerHu(p, [...hand, targetTile], { allowEarthHu: false });
 	    // 有癞子不能抓炮，只有 canCatchCannon 的玩家才能拦截别人打出的牌
     const locked = !!singleGangLocks[p];
-	    if (huCheck.canHu && (huCheck.canCatchCannon || locked || gameState.npcFirstTurnTing[p])) intercepts.hu.push(p);
-    if (!locked && RuleChecker.canMingGang(hand, targetTile, gameState.wangTile, gameState.exposed[p] || [])) intercepts.gang.push(p);
-    if (!locked && RuleChecker.canPeng(hand, targetTile)) intercepts.peng.push(p);
-
+    const canHu = huCheck.canHu && (huCheck.canCatchCannon || locked || gameState.npcFirstTurnTing[p]);
+    const canGang = !locked && RuleChecker.canMingGang(hand, targetTile, gameState.wangTile, gameState.exposed[p] || []);
+    const canPeng = !locked && RuleChecker.canPeng(hand, targetTile);
+    let chiCombinations = [];
     if (!locked && i === 1) {
-       let combos = RuleChecker.canChi(hand, targetTile);
-       if (combos) {
-          intercepts.chi.push(p);
-          if (p === 0) actionState.chiCombinations = combos;
-       }
+      chiCombinations = RuleChecker.canChi(hand, targetTile) || [];
+    }
+    if (canHu || canGang || canPeng || chiCombinations.length) {
+      // 胡仍具有最高优先级；杠、碰、吃则在同一次提示中全部交给玩家选择。
+      candidates.push({
+        player: p, targetTile, sourceIndex, distance: i,
+        canHu, canGang, canPeng,
+        canChi: chiCombinations.length > 0,
+        chiCombinations,
+        priority: canHu ? 0 : canGang ? 1 : canPeng ? 2 : 3,
+      });
     }
   }
 
-  // 全局裁决队列：胡 > 杠 > 碰 > 吃；同级已按距出牌者由近到远排列。
-  singleInterceptQueue = ['hu', 'gang', 'peng', 'chi'].flatMap(action =>
-    intercepts[action].map(player => ({ player, action, targetTile, sourceIndex }))
-  );
+  singleInterceptQueue = candidates.sort((a, b) => a.priority - b.priority || a.distance - b.distance);
   resolveNextSingleIntercept();
 };
 
@@ -2238,14 +2253,14 @@ const resolveNextSingleIntercept = () => {
     }
     return;
   }
-  const { player, action, targetTile, sourceIndex } = candidate;
+  const { player, targetTile, sourceIndex } = candidate;
   if (player === 0) {
-    promptPlayerAction(sourceIndex, targetTile, {
-      canHu: action === 'hu', canGang: action === 'gang',
-      canPeng: action === 'peng', canChi: action === 'chi',
-    });
+    promptPlayerAction(sourceIndex, targetTile, candidate);
     return;
   }
+  const action = candidate.canHu ? 'hu'
+    : candidate.canGang ? 'gang'
+      : candidate.canPeng ? 'peng' : 'chi';
   executeNpcAction(player, action, targetTile, sourceIndex);
 };
 
@@ -2256,6 +2271,7 @@ const promptPlayerAction = (sourceIndex, targetTile, actions) => {
   actionState.canGang = !!actions.canGang;
   actionState.canPeng = !!actions.canPeng;
   actionState.canChi = !!actions.canChi;
+  actionState.chiCombinations = actions.chiCombinations || [];
   actionState.isWaiting = true;
 };
 
@@ -2326,6 +2342,23 @@ const handlePeng = () => {
   singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
   speak('peng');
+};
+
+const handleTing = () => {
+  if (!actionState.canTing || gameMode.value === 'multi') return;
+  const winningTiles = RuleChecker.getTingTiles(
+    gameState.handTiles,
+    gameState.wangTile,
+    gameState.exposed[0] || [],
+  );
+  if (!winningTiles.length) {
+    actionState.canTing = false;
+    return;
+  }
+  singleGangLocks[0] = new Set(winningTiles);
+  gameState.npcFirstTurnTing[0] = true;
+  actionState.canTing = false;
+  alert(`报听成功，可胡：${winningTiles.map(tile => `${Math.floor(tile / 10) === 1 ? '万' : Math.floor(tile / 10) === 2 ? '筒' : '条'}${tile % 10}`).join('、')}`);
 };
 
 const handleChi = () => {
@@ -3162,6 +3195,13 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .dice-circle { border-color: rgba(226,190,121,.42); background: rgba(5,25,18,.66); box-shadow: inset 0 0 18px rgba(0,0,0,.28), 0 5px 18px rgba(0,0,0,.22); }
 .action-btn { border: 1px solid rgba(255,255,255,.1); background: rgba(12,29,23,.78); color: #65766e; box-shadow: 0 6px 14px rgba(0,0,0,.25); }
 .action-btn.active { background: linear-gradient(145deg, #d6a94f, #986a24); border-color: #f6dda4; box-shadow: 0 6px 18px rgba(193,139,44,.38); }
+.ctrl-btn { box-sizing: border-box; width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 0; justify-content: center; line-height: 1; }
+.mic-btn { flex-direction: row; }
+.mic-icon { display: inline-flex; width: 20px; height: 20px; align-items: center; justify-content: center; line-height: 20px; }
+.showdown-tile-wrapper > .showdown-tile-bg { inset: 0; width: 100%; height: 100%; transform: none; }
+.showdown-tile-wrapper > .showdown-tile-face { top: 3px; left: 50%; width: 18px; height: 25px; transform: translateX(-50%); }
+.bird-tile > .showdown-tile-bg { inset: 0; width: 100%; height: 100%; transform: none; }
+.bird-tile > .showdown-tile-face { top: 4px; left: 50%; width: 19px; height: 26px; transform: translateX(-50%); }
 .ready-overlay, .settlement-overlay, .showdown-overlay, .numpad-overlay, .dihu-choice-overlay { background: rgba(2,11,8,.78); backdrop-filter: blur(8px); }
 .lobby-dialog, .settlement-panel, .showdown-panel, .numpad-panel, .dihu-dialog { background: linear-gradient(155deg, #183b2d, #0b2018); border: 1px solid rgba(226,190,121,.55); border-radius: 20px; box-shadow: 0 22px 60px rgba(0,0,0,.48); }
 .lobby-dialog { min-width: 310px; box-sizing: border-box; padding: 28px; }
