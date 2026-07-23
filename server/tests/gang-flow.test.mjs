@@ -40,4 +40,17 @@ assert.equal(room.discards.filter(item => item.gangDraw).length, 3, '候选牌�
 assert.equal(room.currentPlayerIndex, 1, '无人胡牌后应进入开杠者下家回合');
 assert.equal(room.options.roundCount, 8, '房间局数设置应保留');
 
+const customRoom = new GameRoom('CUSTOM', () => {}, {
+  roundCount: 20,
+  reconnect: false,
+  birdCount: 2,
+  multiHu: true,
+  luxurySevenPairs: true,
+});
+assert.equal(customRoom.options.roundCount, 20, '应支持1至100局的自定义局数');
+assert.equal(customRoom.options.reconnect, false, '应保留断线重连开关');
+assert.equal(customRoom.options.birdCount, 2);
+assert.equal(customRoom.options.multiHu, true);
+assert.equal(customRoom.options.luxurySevenPairs, true);
+
 console.log('gang-flow.test: ok');

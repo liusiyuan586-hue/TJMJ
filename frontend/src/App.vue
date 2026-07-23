@@ -108,8 +108,10 @@
               <label class="rule-option"><span>一炮多响</span><input type="checkbox" v-model="roomOptions.multiHu" /></label>
               <label class="rule-option"><span>连续杠</span><input type="checkbox" v-model="roomOptions.continuousGang" :disabled="roomOptions.gangDrawCount !== 1" /></label>
               <label class="rule-option"><span>豪华七小对</span><input type="checkbox" v-model="roomOptions.luxurySevenPairs" /></label>
+              <label class="rule-option"><span>断线重连</span><input type="checkbox" v-model="roomOptions.reconnect" /></label>
               <label class="rule-option"><span>庄家规则</span><select v-model="roomOptions.dealerMode"><option value="winner">赢家连庄</option><option value="random">每局随机</option></select></label>
-              <label class="rule-option"><span>对局局数</span><select v-model.number="roomOptions.roundCount"><option :value="4">4 局</option><option :value="8">8 局</option><option :value="16">16 局</option></select></label>
+              <label class="rule-option"><span>对局局数</span><select v-model="roundCountChoice"><option :value="4">4 局</option><option :value="8">8 局</option><option :value="16">16 局</option><option value="custom">自定义</option></select></label>
+              <label class="rule-option" v-if="roundCountChoice === 'custom'"><span>自定义局数</span><input class="rule-number-input" type="number" v-model.number="customRoundCount" min="1" max="100" /></label>
             </div>
             <button class="lobby-btn create" @click="createRoom" :disabled="multiState.creating">
               {{ multiState.creating ? '创建中...' : '创建房间' }}
@@ -124,7 +126,14 @@
 
           <div v-else class="lobby-dialog">
             <h2>房间 {{ netState.roomId }}</h2>
-            <div class="room-rule-summary">{{ roomOptions.zhaNiao ? '扎鸟' : '不扎鸟' }} · 杠后开 {{ roomOptions.gangDrawCount }} 张 · {{ roomOptions.dealerMode === 'winner' ? '赢家连庄' : '随机庄家' }} · {{ roomOptions.roundCount }} 局</div>
+            <div class="room-rule-summary">
+              {{ roomOptions.roundCount }} 局 · {{ roomOptions.dealerMode === 'winner' ? '赢家坐庄' : '随机坐庄' }} ·
+              {{ roomOptions.multiHu ? '一炮多响' : '单响' }} · 杠后补 {{ roomOptions.gangDrawCount }} 张 ·
+              {{ roomOptions.continuousGang ? '连续杠' : '不连续杠' }} ·
+              {{ roomOptions.luxurySevenPairs ? '豪华七小对' : '普通七小对' }} ·
+              {{ roomOptions.reconnect ? '可重连' : '不可重连' }} ·
+              {{ roomOptions.zhaNiao ? `扎鸟 ${roomOptions.birdCount} 张` : '不扎鸟' }}
+            </div>
             <div class="room-players">
               <div v-for="(p, i) in netState.players" :key="i" class="room-player">
                 <span>{{ p.name || '等待中...' }}</span>
@@ -423,7 +432,7 @@ import { HuCalculator } from './core/HuCalculator.js';
 import { RuleChecker } from './core/RuleChecker.js';
 import { NpcStrategy } from './ai/NpcStrategy.js';
 import { speak, playDong, playWin, speakTile } from './utils/speech.js';
-import { connect, send, on, off, netState, disconnect, netLatency } from './network/client.js';
+import { connect, send, on, off, netState, disconnect, netLatency, setReconnectEnabled } from './network/client.js';
 import AgoraRTC from 'agora-rtc-sdk-ng';
 
 // 【核心解法】动态读取环境路径，彻底消灭 404！
@@ -612,9 +621,13 @@ const roomOptions = reactive({
   multiHu: false,
   continuousGang: false,
   luxurySevenPairs: false,
+  reconnect: true,
   dealerMode: 'winner',
   roundCount: 16,
 });
+const roundCountChoice = ref(16);
+const customRoundCount = ref(20);
+watch(() => roomOptions.reconnect, enabled => setReconnectEnabled(enabled), { immediate: true });
 const gangDrawChoice = reactive({ active: false, tiles: [], choices: [], dice: [1, 1], gangType: '', position: 1 });
 const gangDrawWaiting = reactive({ active: false, currentPlayer: -1, tiles: [] });
 const diceRolling = ref(false);
@@ -1329,6 +1342,11 @@ const createRoom = async () => {
   try {
     await connect();
     setupNetworkListeners();
+    const selectedRoundCount = roundCountChoice.value === 'custom'
+      ? Math.min(100, Math.max(1, Number(customRoundCount.value) || 1))
+      : Number(roundCountChoice.value);
+    roomOptions.roundCount = selectedRoundCount;
+    setReconnectEnabled(roomOptions.reconnect);
     send({ type: 'create_room', name: multiState.playerName, avatar: gameState.players[0].avatar, options: { ...roomOptions } });
   } catch (e) {
     multiState.error = '连接服务器失败，请确认服务器已启动';
@@ -1399,7 +1417,10 @@ const setupNetworkListeners = () => {
     rememberRoomInUrl(msg.roomId);
     gameState.readyStatus[0] = true;
     myPlayerIndexForChat.value = msg.playerIndex;
-    if (msg.roomOptions) Object.assign(roomOptions, msg.roomOptions);
+    if (msg.roomOptions) {
+      Object.assign(roomOptions, msg.roomOptions);
+      setReconnectEnabled(msg.roomOptions.reconnect);
+    }
     joinAgoraChannel(netState.roomId); // 进房间即建PC（接收模式），不必开麦也能听
   });
 
@@ -2671,6 +2692,7 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .rule-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #b9c8c0; font-size: 12px; margin: 5px 0; }
 .rule-option select { min-width: 98px; padding: 4px 7px; border: 1px solid rgba(226,190,121,.25); border-radius: 7px; background: #102a20; color: #f4ead2; outline: none; }
 .rule-option input { accent-color: #c49a52; }
+.rule-option .rule-number-input { width: 98px; box-sizing: border-box; padding: 4px 7px; border: 1px solid rgba(226,190,121,.25); border-radius: 7px; background: #102a20; color: #f4ead2; }
 .room-rule-summary { margin: -10px 0 12px; color: #9eb2a8; font-size: 11px; }
 .settlement-reference { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 10px; margin: 8px 0 12px; padding: 8px 10px; background: rgba(226,190,121,.08); border: 1px solid rgba(226,190,121,.24); border-radius: 10px; color: #c9d5ce; font-size: 11px; }
 .settlement-reference strong { color: #edce87; }
@@ -3030,7 +3052,7 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .action-btn.active { background: linear-gradient(145deg, #d6a94f, #986a24); border-color: #f6dda4; box-shadow: 0 6px 18px rgba(193,139,44,.38); }
 .ready-overlay, .settlement-overlay, .showdown-overlay, .numpad-overlay, .dihu-choice-overlay { background: rgba(2,11,8,.78); backdrop-filter: blur(8px); }
 .lobby-dialog, .settlement-panel, .showdown-panel, .numpad-panel, .dihu-dialog { background: linear-gradient(155deg, #183b2d, #0b2018); border: 1px solid rgba(226,190,121,.55); border-radius: 20px; box-shadow: 0 22px 60px rgba(0,0,0,.48); }
-.lobby-dialog { min-width: 310px; padding: 28px; }
+.lobby-dialog { min-width: 310px; max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; padding: 28px; }
 .lobby-dialog h2, .settlement-panel h3, .showdown-panel h3, .numpad-panel h4, .dihu-dialog h3 { color: #edce87; }
 .lobby-input { border: 1px solid rgba(226,190,121,.22); background: rgba(1,11,8,.42); border-radius: 12px; color: #fff3d6; }
 .lobby-input:focus { border-color: #d9b36c; box-shadow: 0 0 0 3px rgba(217,179,108,.11); }

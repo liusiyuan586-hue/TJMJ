@@ -19,11 +19,15 @@ export class GameRoom {
       zhaNiao: options.zhaNiao !== false,
       gangDrawCount: [1, 2, 3].includes(Number(options.gangDrawCount)) ? Number(options.gangDrawCount) : 1,
       dealerMode: options.dealerMode === 'random' ? 'random' : 'winner',
-      roundCount: [4, 8, 16].includes(Number(options.roundCount)) ? Number(options.roundCount) : 16,
+      roundCount: Number.isInteger(Number(options.roundCount))
+        && Number(options.roundCount) >= 1
+        && Number(options.roundCount) <= 100
+        ? Number(options.roundCount) : 16,
       multiHu: options.multiHu === true,
       continuousGang: options.continuousGang === true && Number(options.gangDrawCount) === 1,
       luxurySevenPairs: options.luxurySevenPairs === true,
       birdCount: [1, 2, 3].includes(Number(options.birdCount)) ? Number(options.birdCount) : 1,
+      reconnect: options.reconnect !== false,
     };
     this.firstTurnTing = [false, false, false, false];
     this.lastHuResult = null;

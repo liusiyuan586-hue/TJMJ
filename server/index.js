@@ -96,6 +96,27 @@ wss.on('connection', (ws) => {
           rooms.set('8888', room);
           console.log('[服务器] 测试房间 8888 已重建');
         }
+        if (room && room.state !== 'LOBBY' && room.options.reconnect) {
+          const reconnectIndex = room.players.findIndex(player =>
+            !player.connected && player.name === (msg.name || '玩家')
+          );
+          if (reconnectIndex >= 0) {
+            room.players[reconnectIndex].ws = ws;
+            room.players[reconnectIndex].connected = true;
+            myPlayerIndex = reconnectIndex;
+            myRoom = room;
+            ws.send(JSON.stringify({
+              type: 'room_joined',
+              roomId: room.id,
+              playerIndex: myPlayerIndex,
+              roomOptions: room.options,
+              reconnected: true,
+            }));
+            broadcastRoomPlayers(room);
+            room.broadcastPublic();
+            break;
+          }
+        }
         if (!room || room.state !== 'LOBBY') {
           ws.send(JSON.stringify({ type: 'error', message: '房间不存在或已开始' }));
           return;

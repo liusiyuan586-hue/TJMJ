@@ -27,6 +27,15 @@ const MAX_RECONNECT = 8;
 let lastRoomId = null;
 let lastPlayerName = '';
 let lastAvatar = '';
+let reconnectEnabled = true;
+
+export const setReconnectEnabled = enabled => {
+  reconnectEnabled = enabled !== false;
+  if (!reconnectEnabled && reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+};
 
 // 连接服务器
 export const connect = () => {
@@ -64,7 +73,7 @@ export const connect = () => {
     ws.onclose = () => {
       netState.connected = false;
       // 尝试自动重连（指数退避）
-      if (lastRoomId) {
+      if (lastRoomId && reconnectEnabled) {
         scheduleReconnect();
       } else {
         emit('disconnected');
@@ -79,6 +88,10 @@ export const connect = () => {
 
 // 断线重连（指数退避：1s → 2s → 4s → ... → 最大 128s）
 const scheduleReconnect = () => {
+  if (!reconnectEnabled) {
+    emit('disconnected');
+    return;
+  }
   if (reconnectAttempts >= MAX_RECONNECT) {
     console.log('[client] 重连失败，已达最大尝试次数');
     emit('disconnected');
