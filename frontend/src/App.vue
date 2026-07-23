@@ -837,6 +837,8 @@ const actionState = reactive({
   isWaiting: false, targetTile: null, sourceIndex: -1,
   canChi: false, chiCombinations: [], canPeng: false, canGang: false, canHu: false
 });
+// 开杠后锁定当时的听牌集合；非空时只能摸什么打什么，且不能再吃、碰、普通杠。
+let singleGangLocks = [null, null, null, null];
 
 const clearActionState = () => {
   actionState.isWaiting = false;
@@ -848,10 +850,10 @@ const clearActionState = () => {
   actionState.canGang = false;
   actionState.canHu = false;
 };
-const getSelfGangOptions = (playerIndex, hand) => [
+const getSelfGangOptions = (playerIndex, hand) => singleGangLocks[playerIndex] ? [] : [
   ...RuleChecker.canBuGang(hand, gameState.exposed[playerIndex] || [], gameState.wangTile)
     .map(option => ({ ...option, type: 'bugang' })),
-  ...RuleChecker.canAnGang(hand, gameState.wangTile)
+  ...RuleChecker.canAnGang(hand, gameState.wangTile, gameState.exposed[playerIndex] || [])
     .map(tile => ({ tile, type: 'angang', groupIndex: -1 })),
 ];
 const canSelfGang = (playerIndex, hand) => getSelfGangOptions(playerIndex, hand).length > 0;
@@ -1605,7 +1607,7 @@ const setupNetworkListeners = () => {
     gameState.roundNumber = msg.roundNumber;
     lastWinnerIdx.value = msg.winnerIndex >= 0 ? msg.winnerIndex : -1;
     roundOutcomeText.value = msg.zhaHu
-      ? `⚠ ${gameState.players[msg.zhaHu.playerIndex]?.name || '玩家'} 诈胡，每家赔 ${msg.zhaHu.penaltyPerPlayer} 分`
+      ? `⚠ ${gameState.players[msg.zhaHu.playerIndex]?.name || '玩家'} 诈胡（按${msg.zhaHu.estimate?.type || '平胡'}），向三家赔 ${(msg.zhaHu.payments || []).map(item => item.amount).join(' / ') || msg.zhaHu.penaltyPerPlayer} 分`
       : '';
     settlementReference.value = msg.settlementReference || null;
   });
@@ -1734,6 +1736,7 @@ const startRound = () => {
   actionState.canChi = actionState.canPeng = actionState.canGang = actionState.canHu = false;
   singleInterceptQueue = [];
   singleInterceptFallback = null;
+  singleGangLocks = [null, null, null, null];
 
   gameState.gamePhase = 'PLAYING';
   roundStartScores = gameState.players.map(player => player.score);
@@ -1864,7 +1867,7 @@ const startSingleGangReplacement = (playerIndex, gangType) => {
     if (playerIndex === 0) {
       gameState.handTiles.push(replacementTile);
       actionState.canGang = canSelfGang(0, gameState.handTiles);
-      actionState.canHu = HuCalculator.checkHu(gameState.handTiles, gameState.wangTile, gameState.diTile, false).canHu;
+      actionState.canHu = checkSinglePlayerHu(0, gameState.handTiles).canHu;
     } else {
       gameState.npcHands[playerIndex].push(replacementTile);
       gameState.npcTileCounts[playerIndex] = gameState.npcHands[playerIndex].length;
@@ -1910,6 +1913,29 @@ const isMyTurn = () => {
 const getMyExposed = () => {
   const idx = gameMode.value === 'multi' ? netState.playerIndex : 0;
   return gameState.exposed[idx] || [];
+};
+
+const checkSinglePlayerHu = (playerIndex, tiles, extraOptions = {}) => {
+  const firstTurn = !!extraOptions.isFirstTurn;
+  const result = HuCalculator.checkHu(
+    tiles,
+    gameState.wangTile,
+    gameState.diTile,
+    firstTurn,
+    { exposedGroups: gameState.exposed[playerIndex] || [], ...extraOptions },
+  );
+  if (!result.canHu) return result;
+  const lock = singleGangLocks[playerIndex];
+  const winningTile = tiles[tiles.length - 1];
+  return lock && !lock.has(winningTile) ? { ...result, canHu: false } : result;
+};
+
+const lockSingleGangShape = (playerIndex, hand) => {
+  singleGangLocks[playerIndex] = new Set(RuleChecker.getTingTiles(
+    hand,
+    gameState.wangTile,
+    gameState.exposed[playerIndex] || [],
+  ));
 };
 
 // 根据当前玩家座位，把绝对座位映射到显示方位
@@ -2028,6 +2054,10 @@ const onTouchEnd = (index, e) => {
 };
 
 const playTile = (index) => {
+  if (gameMode.value !== 'multi' && singleGangLocks[0] && index !== gameState.handTiles.length - 1) {
+    alert('开杠后牌型已锁定，必须摸什么打什么。');
+    return;
+  }
   const val = gameState.handTiles[index];
   gameState.handTiles.splice(index, 1);
   handTileIds.splice(index, 1); // 同步稳定ID
@@ -2066,6 +2096,7 @@ const executeSingleSelfGang = (playerIndex, option) => {
       }
       gameState.exposed[playerIndex].push({ type: 'angang', tiles: [option.tile, option.tile, option.tile, option.tile] });
     }
+    lockSingleGangShape(playerIndex, hand);
     gameState.npcTileCounts[playerIndex] = hand.length;
     clearActionState();
     singleInterceptQueue = [];
@@ -2094,7 +2125,7 @@ const npcPlayPhase = (playerIndex) => {
   let hand = gameState.npcHands[playerIndex];
   if (gameState.gamePhase !== 'PLAYING' || gameState.currentPlayerIndex !== playerIndex || !hand.length) return;
   if (hand.length % 3 === 2) {
-    const huResult = HuCalculator.checkHu(hand, gameState.wangTile, gameState.diTile, false);
+    const huResult = checkSinglePlayerHu(playerIndex, hand);
     if (huResult.canHu) {
       finalizeHu(playerIndex, huResult, true, -1, hand[hand.length - 1]);
       return;
@@ -2104,7 +2135,7 @@ const npcPlayPhase = (playerIndex) => {
   }
   // 使用AI策略选择要打出的牌
   const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[playerIndex], gameState.discards, gameState.deckRemaining);
-  let tileToPlay = strategy.chooseDiscard();
+  let tileToPlay = singleGangLocks[playerIndex] ? hand[hand.length - 1] : strategy.chooseDiscard();
   if (tileToPlay === null) {
     const fallbackIndex = Math.floor(Math.random() * hand.length);
     tileToPlay = hand.splice(fallbackIndex, 1)[0];
@@ -2133,13 +2164,14 @@ const handleTileDiscarded = (sourceIndex, targetTile) => {
     let p = (sourceIndex + i) % 4;
     let hand = (p === 0) ? gameState.handTiles : gameState.npcHands[p];
 
-    const huCheck = HuCalculator.checkHu([...hand, targetTile], gameState.wangTile, gameState.diTile, false);
+    const huCheck = checkSinglePlayerHu(p, [...hand, targetTile]);
 	    // 有癞子不能抓炮，只有 canCatchCannon 的玩家才能拦截别人打出的牌
-	    if (huCheck.canHu && huCheck.canCatchCannon) intercepts.hu.push(p);
-    if (RuleChecker.canMingGang(hand, targetTile, gameState.wangTile)) intercepts.gang.push(p);
-    if (RuleChecker.canPeng(hand, targetTile)) intercepts.peng.push(p);
+    const locked = !!singleGangLocks[p];
+	    if (huCheck.canHu && (huCheck.canCatchCannon || locked || gameState.npcFirstTurnTing[p])) intercepts.hu.push(p);
+    if (!locked && RuleChecker.canMingGang(hand, targetTile, gameState.wangTile, gameState.exposed[p] || [])) intercepts.gang.push(p);
+    if (!locked && RuleChecker.canPeng(hand, targetTile)) intercepts.peng.push(p);
 
-    if (i === 1) { 
+    if (!locked && i === 1) {
        let combos = RuleChecker.canChi(hand, targetTile);
        if (combos) {
           intercepts.chi.push(p);
@@ -2194,13 +2226,14 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
   setTimeout(() => {
     let hand = gameState.npcHands[npcIndex];
     if (actionType === 'hu') {
-       const scoreRes = HuCalculator.checkHu([...hand, targetTile], gameState.wangTile, gameState.diTile, false);
+       const scoreRes = checkSinglePlayerHu(npcIndex, [...hand, targetTile]);
        speak('hu');
        finalizeHu(npcIndex, scoreRes, false, discarderIndex >= 0 ? discarderIndex : npcIndex, targetTile);
     } else if (actionType === 'gang') {
        for(let i=0; i<3; i++) hand.splice(hand.indexOf(targetTile), 1);
        gameState.discards.pop();
        gameState.exposed[npcIndex].push({ type: 'minggang', tiles: [targetTile, targetTile, targetTile, targetTile] });
+       lockSingleGangShape(npcIndex, hand);
        gameState.npcTileCounts[npcIndex] = hand.length;
        gameState.currentPlayerIndex = npcIndex;
        singleInterceptQueue = [];
@@ -2291,7 +2324,7 @@ const checkRobGang = (gangPlayerIndex, gangTile) => {
   for (let i = 1; i <= 3; i++) {
     const p = (gangPlayerIndex + i) % 4;
     const hand = (p === 0) ? gameState.handTiles : gameState.npcHands[p];
-    const huCheck = HuCalculator.checkHu([...hand, gangTile], gameState.wangTile, gameState.diTile, false);
+    const huCheck = checkSinglePlayerHu(p, [...hand, gangTile]);
     // 抢杠无视王限制（canCatchCannon 不适用）
     if (huCheck.canHu) robbers.push({ player: p, type: huCheck.type, score: huCheck.score });
   }
@@ -2316,6 +2349,7 @@ const handleGang = () => {
     }
     gameState.discards.pop();
     gameState.exposed[0].push({ type: 'minggang', tiles: [targetTile, targetTile, targetTile, targetTile] });
+    lockSingleGangShape(0, gameState.handTiles);
     gameState.currentPlayerIndex = 0;
     singleInterceptQueue = [];
     singleInterceptFallback = null;
@@ -2405,7 +2439,7 @@ const zhaNiao = (winnerIndex) => {
 // 执行玩家胡牌结算
 const executePlayerHu = (handToCheck, isSelfDraw, discarderIndex = -1) => {
   const isFirst = gameState.deckRemaining >= 54;
-  const result = HuCalculator.checkHu(handToCheck, gameState.wangTile, gameState.diTile, isFirst);
+  const result = checkSinglePlayerHu(0, handToCheck, { isFirstTurn: isFirst, isDealer: gameState.dealerIndex === 0 });
 
   if (!result.canHu || (!isSelfDraw && !result.canCatchCannon)) {
     handleZhaHu(0);
@@ -2424,11 +2458,19 @@ const executePlayerHu = (handToCheck, isSelfDraw, discarderIndex = -1) => {
 };
 
 const handleZhaHu = (playerIndex) => {
-  const penaltyPerPlayer = 3;
+  const hand = playerIndex === 0 ? gameState.handTiles : gameState.npcHands[playerIndex];
+  const estimate = HuCalculator.estimateZhaHu(hand, gameState.wangTile, {
+    exposedGroups: gameState.exposed[playerIndex] || [],
+  });
+  zhaNiao(playerIndex);
+  const payments = [];
   [0, 1, 2, 3].forEach(i => {
     if (i === playerIndex) return;
-    gameState.players[playerIndex].score -= penaltyPerPlayer;
-    gameState.players[i].score += penaltyPerPlayer;
+    const birdHit = gameState.zhaNiaoResult?.pos === 'all' || gameState.zhaNiaoResult?.pos === i;
+    const amount = estimate.baseFan * estimate.hardMultiplier * (birdHit ? 2 : 1);
+    payments.push(amount);
+    gameState.players[playerIndex].score -= amount;
+    gameState.players[i].score += amount;
   });
   gameState.dealerIndex = playerIndex;
   gameState.showdownHands = [
@@ -2438,7 +2480,7 @@ const handleZhaHu = (playerIndex) => {
   lastWinTile.value = null;
   lastWinWasDiscard.value = false;
   roundScoreChanges.value = gameState.players.map((player, index) => player.score - roundStartScores[index]);
-  roundOutcomeText.value = `⚠ ${gameState.players[playerIndex].name} 诈胡，每家赔 ${penaltyPerPlayer} 分`;
+  roundOutcomeText.value = `⚠ ${gameState.players[playerIndex].name} 诈胡（按${estimate.type}），向三家赔 ${payments.join(' / ')} 分`;
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   actionState.isWaiting = false;

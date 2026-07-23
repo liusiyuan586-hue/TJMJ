@@ -75,4 +75,22 @@ const makeRoom = () => {
   assert.equal(room.pendingActions.actionResults.length, 1);
 }
 
+{
+  const { room, messages } = makeRoom();
+  room.wangTile = 12;
+  room.hands[0] = [12, 14, 15, 25];
+  room.exposed[0] = [
+    { type: 'angang', tiles: [31, 31, 31, 31] },
+    { type: 'peng', tiles: [37, 37, 37] },
+    { type: 'peng', tiles: [38, 38, 38] },
+  ];
+  room.gangLocks[0] = new Set([25]);
+  room.hands[1] = [11, 12, 13, 21, 22, 23, 31, 32, 33, 24, 26, 28, 28];
+  room.checkIntercepts(1, 25);
+  assert.equal(messages[0].at(-1)?.type, 'action_prompt', '开杠锁定后的原听牌应提示抓炮');
+  assert.equal(messages[0].at(-1)?.canHu, true);
+  assert.equal(messages[0].at(-1)?.canChi, false, '开杠后不得再吃牌改变牌型');
+  clearTimeout(room.pendingActions?.timeoutId);
+}
+
 console.log('action-integrity.test: ok');

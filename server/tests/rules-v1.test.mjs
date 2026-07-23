@@ -80,6 +80,21 @@ const exposedMixedSuit = hu(
 );
 assert.equal(exposedMixedSuit.isQingYiSe, false, '清一色必须检查副露');
 
+const exposedScreenshotHu = hu(
+  [12, 14, 15, 25, 25],
+  12,
+  null,
+  {
+    exposedGroups: [
+      { type: 'angang', tiles: [31, 31, 31, 31] },
+      { type: 'peng', tiles: [37, 37, 37] },
+      { type: 'peng', tiles: [38, 38, 38] },
+    ],
+  },
+);
+assert.equal(exposedScreenshotHu.canHu, true, '有三组副露时应按剩余一组加一对复核胡牌');
+assert.equal(exposedScreenshotHu.wangUsedAsWild, 1, '二万王可补三万组成二三四万');
+
 const black = HuCalculator.checkHu(
   [11, 13, 14, 16, 17, 19, 21, 23, 24, 26, 27, 29, 31, 33],
   39,

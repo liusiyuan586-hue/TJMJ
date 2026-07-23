@@ -417,8 +417,9 @@ export class GameRoom {
       const hand = this.hands[p];
 
       const huCheck = this.checkPlayerHu(p, [...hand, targetTile]);
-      if (huCheck.canHu && huCheck.canCatchCannon) actions.hu.push(p);
       const locked = this.tingLocks[p] || this.gangLocks[p];
+      // 报听/开杠前已经锁定的听口可抓炮；仍由 checkPlayerHu 保证只能胡锁定牌。
+      if (huCheck.canHu && (huCheck.canCatchCannon || locked)) actions.hu.push(p);
       if (!locked && RuleChecker.canMingGang(hand, targetTile, this.wangTile, this.exposed[p])) actions.gang.push(p);
       if (!locked && RuleChecker.canPeng(hand, targetTile)) actions.peng.push(p);
       if (!locked && i === 1) {
@@ -542,17 +543,28 @@ export class GameRoom {
   }
 
   applyZhaHu(playerIndex) {
-    const penaltyPerPlayer = 3;
+    const estimate = HuCalculator.estimateZhaHu(
+      this.hands[playerIndex],
+      this.wangTile,
+      this.huOptions(playerIndex),
+    );
     if (this.pendingActions?.timeoutId) clearTimeout(this.pendingActions.timeoutId);
     this.pendingActions = null;
     if (this.pendingGangDraw?.timeoutId) clearTimeout(this.pendingGangDraw.timeoutId);
     this.pendingGangDraw = null;
+    const gangMultiplier = this.gangFlowerPlayer === playerIndex
+      ? 2 ** Math.max(1, this.consecutiveGangCount[playerIndex]) : 1;
+    const birds = this.options.zhaNiao ? this.drawBirdReferences(playerIndex) : [];
+    const payments = [];
     for (let i = 0; i < this.players.length; i++) {
       if (i === playerIndex) continue;
-      this.players[playerIndex].score -= penaltyPerPlayer;
-      this.players[i].score += penaltyPerPlayer;
-      this.totalScores[playerIndex] -= penaltyPerPlayer;
-      this.totalScores[i] += penaltyPerPlayer;
+      const birdMultiplier = birds.some(bird => bird.hitPlayers?.includes(i)) ? 2 : 1;
+      const amount = estimate.baseFan * estimate.hardMultiplier * gangMultiplier * birdMultiplier;
+      payments.push({ payer: playerIndex, receiver: i, amount, birdMultiplier });
+      this.players[playerIndex].score -= amount;
+      this.players[i].score += amount;
+      this.totalScores[playerIndex] -= amount;
+      this.totalScores[i] += amount;
     }
     this.state = 'SETTLEMENT';
     this.dealerIndex = playerIndex;
@@ -560,7 +572,14 @@ export class GameRoom {
       type: 'round_end', winnerIndex: -1, hands: this.hands, winTile: null,
       totalScores: this.totalScores, roundNumber: this.roundNumber,
       scores: this.players.map(p => p.score),
-      zhaHu: { playerIndex, penaltyPerPlayer },
+      zhaHu: {
+        playerIndex,
+        penaltyPerPlayer: payments[0]?.amount || 0,
+        estimate,
+        gangMultiplier,
+        zhaNiao: birds,
+        payments,
+      },
     });
   }
 

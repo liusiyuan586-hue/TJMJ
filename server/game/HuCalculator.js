@@ -247,6 +247,135 @@ export class HuCalculator {
     );
   }
 
+  /**
+   * 诈胡参考牌型：在不改变副露的前提下，寻找与当前暗手重合牌数最多的合法普通结构。
+   * 王先按原牌计算；剩余王可覆盖目标结构中的缺牌。重合数相同时取番数最高者。
+   */
+  static estimateZhaHu(handTiles, wangTile, options = {}) {
+    const hand = [...(handTiles || [])].filter(validTile);
+    const exposedGroups = options.exposedGroups || [];
+    const meldsNeeded = 4 - exposedGroups.length;
+    const expectedLength = 2 + meldsNeeded * 3;
+    if (hand.length !== expectedLength || meldsNeeded < 0) {
+      return { type: '平胡', baseFan: 1, hardMultiplier: 1, replacements: expectedLength };
+    }
+    const source = new Map();
+    hand.forEach(tile => source.set(tile, (source.get(tile) || 0) + 1));
+    const wangCount = source.get(wangTile) || 0;
+    const exposedTiles = groupTiles(exposedGroups);
+    const exposedAllTriplets = exposedGroups.every(group => group.type !== 'chi');
+    const melds = [
+      ...ALL_TILES.map(tile => [tile, tile, tile]),
+      ...[1, 2, 3].flatMap(suit =>
+        Array.from({ length: 7 }, (_, index) => {
+          const start = suit * 10 + index + 1;
+          return [start, start + 1, start + 2];
+        })
+      ),
+    ];
+    let best = null;
+    const target = new Map();
+    const add = tile => target.set(tile, (target.get(tile) || 0) + 1);
+    const remove = tile => {
+      const next = (target.get(tile) || 0) - 1;
+      if (next) target.set(tile, next); else target.delete(tile);
+    };
+    const evaluate = allTriplets => {
+      const suits = new Set([...target.keys(), ...exposedTiles].map(tile => Math.floor(tile / 10)));
+      const qingYiSe = suits.size <= 1;
+      const pairTiles = qingYiSe || (allTriplets && exposedAllTriplets)
+        ? ALL_TILES
+        : ALL_TILES.filter(is258);
+      for (const pair of pairTiles) {
+        add(pair); add(pair);
+        let concreteOverlap = 0;
+        let wangTargetCount = 0;
+        target.forEach((count, tile) => {
+          if (tile === wangTile) wangTargetCount = count;
+          else concreteOverlap += Math.min(count, source.get(tile) || 0);
+        });
+        const originalWangUsed = Math.min(wangCount, wangTargetCount);
+        const missingAfterConcrete = expectedLength - concreteOverlap - originalWangUsed;
+        const wildUsed = Math.min(wangCount - originalWangUsed, Math.max(0, missingAfterConcrete));
+        const replacements = Math.max(0, missingAfterConcrete - wildUsed);
+        const types = [];
+        if (allTriplets && exposedAllTriplets) types.push('碰碰胡');
+        if (qingYiSe) types.push('清一色');
+        if (!types.length) types.push('平胡');
+        const baseFan = types.reduce((sum, type) => sum + (DEFAULT_FAN[type] || 0), 0);
+        const hardMultiplier = originalWangUsed === wangCount ? 2 : 1;
+        const totalFan = Math.max(1, baseFan) * hardMultiplier;
+        const candidate = {
+          type: types.join('·'), types, baseFan: Math.max(1, baseFan),
+          hardMultiplier, totalFan, replacements,
+        };
+        if (!best || replacements < best.replacements
+          || (replacements === best.replacements && totalFan > best.totalFan)) best = candidate;
+        remove(pair); remove(pair);
+      }
+    };
+    const search = (startIndex, remaining, allTriplets) => {
+      if (remaining === 0) { evaluate(allTriplets); return; }
+      for (let index = startIndex; index < melds.length; index++) {
+        const meld = melds[index];
+        meld.forEach(add);
+        search(index, remaining - 1, allTriplets && meld[0] === meld[1]);
+        meld.forEach(remove);
+      }
+    };
+    search(0, meldsNeeded, true);
+    if (exposedGroups.length === 0 && expectedLength === 14) {
+      let states = [{ slots: 0, overlap: 0, wangTarget: 0, luxury: false }];
+      for (const [tile, count] of source) {
+        const next = [...states];
+        for (const state of states) {
+          for (let pairs = 1; pairs <= Math.min(2, Math.ceil(count / 2)); pairs++) {
+            if (state.slots + pairs > 7) continue;
+            next.push({
+              slots: state.slots + pairs,
+              overlap: state.overlap + Math.min(count, pairs * 2),
+              wangTarget: state.wangTarget + (tile === wangTile ? pairs * 2 : 0),
+              luxury: state.luxury || pairs === 2,
+            });
+          }
+        }
+        states = next;
+      }
+      for (const state of states) {
+        if (state.slots > 7) continue;
+        const originalWangUsed = Math.min(wangCount, state.wangTarget);
+        const concreteWithoutWang = state.overlap - originalWangUsed;
+        const missing = 14 - concreteWithoutWang - originalWangUsed;
+        const wildUsed = Math.min(wangCount - originalWangUsed, Math.max(0, missing));
+        const replacements = Math.max(0, missing - wildUsed);
+        const luxury = state.luxury && options.luxurySevenPairs;
+        const baseFan = luxury ? 3 : 2;
+        const hardMultiplier = originalWangUsed === wangCount ? 2 : 1;
+        const candidate = {
+          type: luxury ? '豪华七小对' : '七小对',
+          types: [luxury ? '豪华七小对' : '七小对'],
+          baseFan, hardMultiplier, totalFan: baseFan * hardMultiplier, replacements,
+        };
+        if (!best || replacements < best.replacements
+          || (replacements === best.replacements && candidate.totalFan > best.totalFan)) best = candidate;
+      }
+    }
+    if (exposedTiles.every(is258)) {
+      const nonJiang = hand.filter(tile => tile !== wangTile && !is258(tile)).length;
+      const wangIsJiang = is258(wangTile);
+      const jiangCandidate = {
+        type: '将将胡', types: ['将将胡'], baseFan: 2,
+        hardMultiplier: wangIsJiang ? 2 : 1,
+        totalFan: wangIsJiang ? 4 : 2,
+        replacements: nonJiang,
+      };
+      if (!best || jiangCandidate.replacements < best.replacements
+        || (jiangCandidate.replacements === best.replacements
+          && jiangCandidate.totalFan > best.totalFan)) best = jiangCandidate;
+    }
+    return best || { type: '平胡', baseFan: 1, hardMultiplier: 1, totalFan: 1, replacements: expectedLength };
+  }
+
   static checkFirstTurn(handTiles, wangTile, isDealer, diTile = null, options = {}) {
     if (isDealer && handTiles.length === 14) {
       const result = this.checkHu(handTiles, wangTile, diTile, true, { ...options, isDealer: true });
