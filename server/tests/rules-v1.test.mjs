@@ -36,6 +36,13 @@ const specialWithWang = hu([12, 12, 12, 15, 15, 15, 18, 18, 18, 22, 22, 22, 25, 
 assert.ok(specialWithWang.types.includes('将将胡'));
 assert.equal(specialWithWang.canCatchCannon, true, '不超过两张王的特殊牌型允许抓炮');
 
+const screenshotHand = hu(
+  [12, 12, 16, 16, 17, 18, 19, 32, 33, 34, 38, 22, 23, 24],
+  12,
+);
+assert.equal(screenshotHand.canHu, true, '截图手牌应允许两张二万王补成八筒刻子');
+assert.equal(screenshotHand.wangUsedAsWild, 2);
+
 const exposedMixedSuit = hu(
   [12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 19],
   39,

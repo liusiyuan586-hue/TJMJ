@@ -1884,8 +1884,16 @@ const drawTile = (playerIndex) => {
   const newTile = physicalDraw();
   if (newTile == null) { finishSingleDrawRound(); return; }
   if (playerIndex === 0) {
+    clearActionState();
     gameState.handTiles.push(newTile);
     actionState.canGang = canSelfGang(0, gameState.handTiles);
+    actionState.canHu = HuCalculator.checkHu(
+      gameState.handTiles,
+      gameState.wangTile,
+      gameState.diTile,
+      false,
+      { exposedGroups: getMyExposed() },
+    ).canHu;
   } else {
     gameState.npcHands[playerIndex].push(newTile);
     gameState.npcTileCounts[playerIndex] = gameState.npcHands[playerIndex].length;
@@ -2494,9 +2502,12 @@ const handleHu = () => {
   }
 
   let handToCheck = [...gameState.handTiles];
-  const isSelfDraw = !actionState.isWaiting || !actionState.targetTile;
+  // 14/11/8/5/2 张的自己回合属于自摸复核；不能让残留的响应目标牌被重复加入。
+  const isSelfDraw = isMyTurn() && gameState.handTiles.length % 3 === 2;
   const discarderIndex = !isSelfDraw ? actionState.sourceIndex : -1;
-  if (!isSelfDraw) handToCheck.push(actionState.targetTile);
+  if (!isSelfDraw && actionState.isWaiting && actionState.targetTile != null) {
+    handToCheck.push(actionState.targetTile);
+  }
 
   // 地胡带拖选择中...
   if (gameState.pendingDiHuChoice) return;
