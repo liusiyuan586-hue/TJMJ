@@ -1,208 +1,254 @@
 import { is258 } from './constants.js';
 
+const ALL_TILES = [1, 2, 3].flatMap(suit =>
+  Array.from({ length: 9 }, (_, index) => suit * 10 + index + 1)
+);
+
+const DEFAULT_FAN = Object.freeze({
+  '平胡': 1,
+  '碰碰胡': 2,
+  '清一色': 2,
+  '七小对': 2,
+  '豪华七小对': 3,
+  '将将胡': 2,
+  '起手胡': 2,
+  '天胡': 3,
+  '天天胡': 5,
+  '地胡': 2,
+  '黑天胡': 2,
+});
+
+const validTile = tile => Number.isInteger(tile)
+  && tile >= 11 && tile <= 39
+  && tile % 10 >= 1 && tile % 10 <= 9
+  && Math.floor(tile / 10) >= 1 && Math.floor(tile / 10) <= 3;
+
+const groupTiles = groups => (groups || []).flatMap(group => group?.tiles || []);
+
 export class HuCalculator {
   /**
-   * 核心胡牌与计分引擎
-   * @param {Array} handTiles 手牌
-   * @param {Number} wangTile 王牌(癞子)
-   * @param {Number} diTile 地牌(用于判断地胡)
-   * @param {Boolean} isFirstTurn 是否是开局第一轮(用于判断黑天胡/起手胡)
-   * @returns {{ canHu: boolean, type: string, score: number, hasWang: boolean, canCatchCannon: boolean, canDrag: boolean }}
+   * 桃江麻将胡牌搜索。
+   * options: exposedGroups, isFirstTurn, isDealer, luxurySevenPairs, fanTable
    */
-  static checkHu(handTiles, wangTile, diTile = null, isFirstTurn = false) {
-    let normalTiles = [];
-    let wangCount = 0;
-    let diCount = 0;
+  static checkHu(handTiles, wangTile, diTile = null, isFirstTurn = false, options = {}) {
+    if (typeof isFirstTurn === 'object') {
+      options = isFirstTurn || {};
+      isFirstTurn = !!options.isFirstTurn;
+    }
+    const hand = [...(handTiles || [])];
+    const exposedGroups = options.exposedGroups || [];
+    const exposedTiles = groupTiles(exposedGroups);
+    const empty = {
+      canHu: false, type: '', types: [], score: 0, baseFan: 0,
+      totalFan: 0, hasWang: false, wangCount: 0, wangUsedAsWild: 0,
+      isHardDealer: false, hardMultiplier: 1, canCatchCannon: false,
+      canDrag: false,
+    };
+    if (!hand.every(validTile) || !exposedTiles.every(validTile)) return empty;
 
-    handTiles.forEach(tile => {
-      if (tile === wangTile) wangCount++;
-      else {
-         normalTiles.push(tile);
-         if (tile === diTile) diCount++;
-      }
-    });
-    normalTiles.sort((a, b) => a - b);
-
+    const wangCount = hand.filter(tile => tile === wangTile).length;
     const hasWang = wangCount > 0;
-    // 核心规则：有癞子不能抓炮（只能自摸），无癞子可以抓炮
-    const canCatchCannon = !hasWang;
-    const baseFields = { hasWang, canCatchCannon, canDrag: false };
+    const diCount = hand.filter(tile => tile === diTile).length;
+    const concealedMelds = 4 - exposedGroups.length;
+    const expectedLength = 2 + concealedMelds * 3;
+    const normalLength = hand.length === expectedLength;
+    const fullHandLength = hand.length + exposedGroups.length * 3 === 14;
+    const fanTable = { ...DEFAULT_FAN, ...(options.fanTable || {}) };
 
-    // 1. 拦截黑天胡 (首轮、14张、无王、无258、无一句话)
-    if (isFirstTurn && handTiles.length === 14 && wangCount === 0) {
-       let hasJiang = handTiles.some(t => is258(t));
-       let hasSentence = this.hasAnySentence(handTiles);
-       if (!hasJiang && !hasSentence) {
-          return { canHu: true, type: "黑天胡", score: 6, ...baseFields };
-       }
+    const blackHeaven = !!isFirstTurn && fullHandLength
+      && wangCount === 0
+      && !hand.some(is258)
+      && !this.hasAnySentence(hand);
+    const earthHu = fullHandLength && diTile != null && diCount >= 3;
+    const jiangJiang = fullHandLength
+      && [...hand, ...exposedTiles].every(tile => tile === wangTile || is258(tile));
+
+    const interpretations = [];
+    // 每张王都可按原牌或万能牌使用；相同王只需枚举“作万能牌的数量”。
+    for (let wildCount = 0; wildCount <= wangCount; wildCount++) {
+      const concrete = [...hand];
+      for (let i = 0; i < wildCount; i++) concrete.splice(concrete.indexOf(wangTile), 1);
+      concrete.sort((a, b) => a - b);
+
+      let normal = { canHu: false, isPengPeng: false };
+      if (normalLength) normal = this.checkNormalHu(concrete, wildCount, concealedMelds);
+      const seven = exposedGroups.length === 0 && hand.length === 14
+        && this.check7Pairs(concrete, wildCount);
+      const legalStructure = normal.canHu || seven.canHu || jiangJiang;
+      if (!legalStructure && !earthHu && !blackHeaven) continue;
+
+      const allConcrete = [...concrete, ...exposedTiles];
+      const suits = new Set(allConcrete.map(tile => Math.floor(tile / 10)));
+      const qingYiSe = suits.size <= 1;
+      const exposedAllTriplets = exposedGroups.every(group => group.type !== 'chi');
+      const pengPeng = normal.canHu && normal.isPengPeng && exposedAllTriplets;
+
+      const types = [];
+      if (legalStructure && !pengPeng && !qingYiSe && !seven.canHu && !jiangJiang) types.push('平胡');
+      if (pengPeng) types.push('碰碰胡');
+      if (qingYiSe && legalStructure) types.push('清一色');
+      if (seven.canHu) {
+        types.push(seven.luxury && options.luxurySevenPairs ? '豪华七小对' : '七小对');
+      }
+      if (jiangJiang) types.push('将将胡');
+      if (isFirstTurn && options.isDealer === true && legalStructure) types.push('起手胡');
+      if (wangCount === 3 && legalStructure) types.push('天胡');
+      if (wangCount === 4 && legalStructure) types.push('天天胡');
+      if (earthHu) types.push('地胡');
+      if (blackHeaven) types.push('黑天胡');
+
+      const uniqueTypes = [...new Set(types)];
+      const baseFan = uniqueTypes.reduce((sum, name) => sum + (fanTable[name] || 0), 0);
+      const isHardDealer = wildCount === 0;
+      const hardMultiplier = isHardDealer ? 2 : 1;
+      const totalFan = Math.max(1, baseFan) * hardMultiplier;
+      const specialCannon = wangCount <= 2
+        && uniqueTypes.some(type => ['碰碰胡', '清一色', '将将胡', '七小对', '豪华七小对'].includes(type));
+      const canCatchCannon = wangCount < 3 && (isHardDealer || specialCannon);
+
+      interpretations.push({
+        canHu: true,
+        type: uniqueTypes.join('·') || '平胡',
+        types: uniqueTypes,
+        score: totalFan * 3,
+        baseFan: Math.max(1, baseFan),
+        totalFan,
+        hasWang,
+        wangCount,
+        wangUsedAsWild: wildCount,
+        isHardDealer,
+        hardMultiplier,
+        canCatchCannon,
+        canDrag: earthHu,
+        isPengPeng: pengPeng,
+        isQingYiSe: qingYiSe,
+        isSevenPairs: seven.canHu,
+        isJiangJiang: jiangJiang,
+      });
     }
 
-    let isHu = false;
-    let isPengPeng = false;
-
-    // 2. 检查常规胡牌 (258作将 + 4句话)
-    let normalHuRes = this.checkNormalHu(normalTiles, wangCount);
-    if (normalHuRes.canHu) {
-        isHu = true;
-        isPengPeng = normalHuRes.isPengPeng;
-    }
-
-    // 3. 检查七小对 (特殊门子)
-    let is7Pairs = false;
-    if (handTiles.length === 14) {
-        is7Pairs = this.check7Pairs(normalTiles, wangCount);
-        if (is7Pairs) isHu = true;
-    }
-
-    if (!isHu) return { canHu: false, type: "", score: 0, ...baseFields };
-
-    // --- 4. 算分与加番规则 ---
-    let isJiangJiang = handTiles.every(t => t === wangTile || is258(t));
-    let isQingYiSe = new Set(normalTiles.map(t => Math.floor(t / 10))).size === 1;
-
-    // 顶级胡法优先判定
-    if (wangCount === 4) return { canHu: true, type: "天天胡", score: 15, ...baseFields };
-    if (wangCount === 3) return { canHu: true, type: "天胡", score: 9, ...baseFields };
-    if (diCount === 3) return { canHu: true, type: "地胡", score: 6, canDrag: true, ...baseFields };
-
-    // 门子胡法判定
-    if (isJiangJiang) return { canHu: true, type: "将将胡", score: 6, ...baseFields };
-    if (isQingYiSe) return { canHu: true, type: "清一色", score: 6, ...baseFields };
-    if (is7Pairs) return { canHu: true, type: "七小对", score: 6, ...baseFields };
-    if (isPengPeng) return { canHu: true, type: "碰碰胡", score: 6, ...baseFields };
-
-    // 基础胡法判定
-    if (!hasWang) return { canHu: true, type: "硬庄", score: 6, ...baseFields };
-    return { canHu: true, type: "平胡", score: 3, ...baseFields };
+    if (!interpretations.length) return { ...empty, hasWang, wangCount };
+    interpretations.sort((a, b) =>
+      b.totalFan - a.totalFan
+      || Number(b.canCatchCannon) - Number(a.canCatchCannon)
+      || a.wangUsedAsWild - b.wangUsedAsWild
+    );
+    return interpretations[0];
   }
 
-  // 常规胡法检测
-  static checkNormalHu(normalTiles, wangCount) {
-    for (let i = 0; i < normalTiles.length; i++) {
-      let tile = normalTiles[i];
-      if (is258(tile)) { // 必须 258 作将
-        // 真将牌
-        if (i < normalTiles.length - 1 && normalTiles[i + 1] === tile) {
-          let temp = [...normalTiles];
-          temp.splice(i, 2);
-          let res = this.checkSentences(temp, wangCount);
-          if (res.canHu) return res;
-        }
-        // 用王凑将
-        if (wangCount >= 1) {
-          let temp = [...normalTiles];
-          temp.splice(i, 1);
-          let res = this.checkSentences(temp, wangCount - 1);
-          if (res.canHu) return res;
-        }
+  static checkNormalHu(tiles, wangCount, meldsNeeded = 4) {
+    if (tiles.length + wangCount !== 2 + meldsNeeded * 3) return { canHu: false };
+    const pairCandidates = [...new Set(tiles.filter(is258))];
+    for (const tile of pairCandidates) {
+      const count = tiles.filter(value => value === tile).length;
+      for (const realUsed of [2, 1]) {
+        const wildUsed = 2 - realUsed;
+        if (count < realUsed || wangCount < wildUsed) continue;
+        const remaining = [...tiles];
+        for (let i = 0; i < realUsed; i++) remaining.splice(remaining.indexOf(tile), 1);
+        const result = this.checkSentences(remaining, wangCount - wildUsed, true, meldsNeeded);
+        if (result.canHu) return result;
       }
     }
-    // 全靠王凑将
     if (wangCount >= 2) {
-       let res = this.checkSentences([...normalTiles], wangCount - 2);
-       if (res.canHu) return res;
+      const result = this.checkSentences([...tiles], wangCount - 2, true, meldsNeeded);
+      if (result.canHu) return result;
     }
     return { canHu: false };
   }
 
-  // 递归检查是否能全凑成顺子或刻子
-  static checkSentences(tiles, wangCount, isPengPeng = true) {
-    if (tiles.length === 0) return { canHu: true, isPengPeng };
-    let firstTile = tiles[0];
-    let count = tiles.filter(t => t === firstTile).length;
+  static checkSentences(tiles, wangCount, isPengPeng = true, meldsNeeded = null, memo = new Map()) {
+    const sorted = [...tiles].sort((a, b) => a - b);
+    if (meldsNeeded == null) meldsNeeded = (sorted.length + wangCount) / 3;
+    if (meldsNeeded === 0) return { canHu: sorted.length === 0 && wangCount === 0, isPengPeng };
+    if (sorted.length + wangCount !== meldsNeeded * 3) return { canHu: false };
+    if (sorted.length === 0) return { canHu: wangCount === meldsNeeded * 3, isPengPeng };
+    const key = `${sorted.join(',')}|${wangCount}|${isPengPeng}|${meldsNeeded}`;
+    if (memo.has(key)) return memo.get(key);
 
-    // 试着凑刻子 (AAA)
-    if (count >= 3) {
-      let newTiles = tiles.slice();
-      newTiles.splice(0, 3);
-      let res = this.checkSentences(newTiles, wangCount, isPengPeng);
-      if (res.canHu) return res;
-    } else if (count === 2 && wangCount >= 1) {
-      let newTiles = tiles.slice();
-      newTiles.splice(0, 2);
-      let res = this.checkSentences(newTiles, wangCount - 1, isPengPeng);
-      if (res.canHu) return res;
-    } else if (count === 1 && wangCount >= 2) {
-      let newTiles = tiles.slice();
-      newTiles.splice(0, 1);
-      let res = this.checkSentences(newTiles, wangCount - 2, isPengPeng);
-      if (res.canHu) return res;
+    const first = sorted[0];
+    const count = sorted.filter(tile => tile === first).length;
+    const realTriplet = Math.min(3, count);
+    const tripletWild = 3 - realTriplet;
+    if (wangCount >= tripletWild) {
+      const rest = [...sorted];
+      for (let i = 0; i < realTriplet; i++) rest.splice(rest.indexOf(first), 1);
+      const result = this.checkSentences(rest, wangCount - tripletWild, isPengPeng, meldsNeeded - 1, memo);
+      if (result.canHu) { memo.set(key, result); return result; }
     }
 
-    // 试着凑顺子 (ABC) -> 此时就不是碰碰胡了
-    let idx2 = tiles.indexOf(firstTile + 1);
-    let idx3 = tiles.indexOf(firstTile + 2);
-    if (idx2 !== -1 && idx3 !== -1) {
-      let newTiles = tiles.slice();
-      newTiles.splice(idx3, 1); newTiles.splice(idx2, 1); newTiles.splice(0, 1);
-      let res = this.checkSentences(newTiles, wangCount, false);
-      if (res.canHu) return res;
-    } else if ((idx2 !== -1 || idx3 !== -1) && wangCount >= 1) {
-      let newTiles = tiles.slice();
-      if (idx2 !== -1) newTiles.splice(idx2, 1); else newTiles.splice(idx3, 1);
-      newTiles.splice(0, 1);
-      let res = this.checkSentences(newTiles, wangCount - 1, false);
-      if (res.canHu) return res;
-    } else if (wangCount >= 2) {
-      let newTiles = tiles.slice();
-      newTiles.splice(0, 1);
-      let res = this.checkSentences(newTiles, wangCount - 2, false);
-      if (res.canHu) return res;
-    }
-
-    return { canHu: false };
-  }
-
-  // 检查七小对
-  static check7Pairs(normalTiles, wangCount) {
-    let pairs = 0, i = 0;
-    while (i < normalTiles.length) {
-       if (i + 1 < normalTiles.length && normalTiles[i] === normalTiles[i+1]) {
-          pairs++; i += 2;
-       } else { i += 1; }
-    }
-    return (normalTiles.length - (pairs * 2)) <= wangCount;
-  }
-
-  // 简易检查手牌中是否含有一句话 (用于黑天胡排他判定)
-  static hasAnySentence(tiles) {
-     let unique = [...new Set(tiles)];
-     for (let t of unique) {
-        if (tiles.filter(x => x === t).length >= 3) return true;
-        if (tiles.includes(t+1) && tiles.includes(t+2)) return true;
-     }
-     return false;
-  }
-
-  /**
-   * 起手检测：庄家起手胡 / 闲家起手报听
-   * @param {Array} handTiles 手牌
-   * @param {Number} wangTile 王牌
-   * @param {Boolean} isDealer 是否庄家
-   * @returns {{ canFirstTurnHu: boolean, canFirstTurnTing: boolean, type: string, score: number }}
-   */
-  static checkFirstTurn(handTiles, wangTile, isDealer) {
-    if (isDealer && handTiles.length === 14) {
-      // 庄家：检查14张能否直接胡
-      const result = this.checkHu(handTiles, wangTile, null, true);
-      if (result.canHu) {
-        return { canFirstTurnHu: true, canFirstTurnTing: false, type: "起手胡", score: 6 };
+    const rank = first % 10;
+    const suitBase = Math.floor(first / 10) * 10;
+    // 王可以补在顺子的前、中、后，因此要枚举所有包含首张牌的顺子。
+    for (const startRank of [rank - 2, rank - 1, rank]) {
+      if (startRank < 1 || startRank > 7) continue;
+      const sequence = [0, 1, 2].map(offset => suitBase + startRank + offset);
+      const rest = [...sorted];
+      let needed = 0;
+      for (const tile of sequence) {
+        const index = rest.indexOf(tile);
+        if (index >= 0) rest.splice(index, 1);
+        else needed++;
       }
+      if (needed > wangCount) continue;
+      const result = this.checkSentences(rest, wangCount - needed, false, meldsNeeded - 1, memo);
+      if (result.canHu) { memo.set(key, result); return result; }
+    }
+    const failed = { canHu: false };
+    memo.set(key, failed);
+    return failed;
+  }
+
+  static check7Pairs(tiles, wangCount) {
+    if (tiles.length + wangCount !== 14) return { canHu: false, luxury: false };
+    const counts = new Map();
+    tiles.forEach(tile => counts.set(tile, (counts.get(tile) || 0) + 1));
+    let singles = 0;
+    let luxury = false;
+    counts.forEach(count => {
+      singles += count % 2;
+      if (count >= 4) luxury = true;
+    });
+    const remainingWild = wangCount - singles;
+    return {
+      canHu: remainingWild >= 0 && remainingWild % 2 === 0,
+      luxury,
+    };
+  }
+
+  static hasAnySentence(tiles) {
+    const counts = new Map();
+    tiles.forEach(tile => counts.set(tile, (counts.get(tile) || 0) + 1));
+    for (const tile of counts.keys()) {
+      if (counts.get(tile) >= 3) return true;
+      const rank = tile % 10;
+      if (rank <= 7 && counts.has(tile + 1) && counts.has(tile + 2)
+        && Math.floor((tile + 2) / 10) === Math.floor(tile / 10)) return true;
+    }
+    return false;
+  }
+
+  static getWinningTiles(handTiles, wangTile, diTile = null, options = {}) {
+    if ((handTiles.length + (options.exposedGroups?.length || 0) * 3) % 3 !== 1) return [];
+    return ALL_TILES.filter(tile =>
+      this.checkHu([...handTiles, tile], wangTile, diTile, false, options).canHu
+    );
+  }
+
+  static checkFirstTurn(handTiles, wangTile, isDealer, diTile = null, options = {}) {
+    if (isDealer && handTiles.length === 14) {
+      const result = this.checkHu(handTiles, wangTile, diTile, true, { ...options, isDealer: true });
+      if (result.canHu) return { ...result, canFirstTurnHu: true, canFirstTurnTing: false };
     }
     if (!isDealer && handTiles.length === 13) {
-      // 闲家：检查13张是否听牌（差一张胡）
-      // 枚举每张可能摸到的牌
-      const suits = [1, 2, 3];
-      for (let suit of suits) {
-        for (let num = 1; num <= 9; num++) {
-          const testHand = [...handTiles, suit * 10 + num];
-          const result = this.checkHu(testHand, wangTile, null, false);
-          if (result.canHu) {
-            return { canFirstTurnHu: false, canFirstTurnTing: true, type: "起手报听", score: 6 };
-          }
-        }
+      const winningTiles = this.getWinningTiles(handTiles, wangTile, diTile, options);
+      if (winningTiles.length) {
+        return {
+          canFirstTurnHu: false, canFirstTurnTing: true,
+          type: '起手报听', score: 6, winningTiles,
+        };
       }
     }
-    return { canFirstTurnHu: false, canFirstTurnTing: false, type: "", score: 0 };
+    return { canFirstTurnHu: false, canFirstTurnTing: false, type: '', score: 0, winningTiles: [] };
   }
 }

@@ -20,12 +20,24 @@ export class GameRoom {
       gangDrawCount: [1, 2, 3].includes(Number(options.gangDrawCount)) ? Number(options.gangDrawCount) : 1,
       dealerMode: options.dealerMode === 'random' ? 'random' : 'winner',
       roundCount: [4, 8, 16].includes(Number(options.roundCount)) ? Number(options.roundCount) : 16,
+      multiHu: options.multiHu === true,
+      continuousGang: options.continuousGang === true && Number(options.gangDrawCount) === 1,
+      luxurySevenPairs: options.luxurySevenPairs === true,
+      birdCount: [1, 2, 3].includes(Number(options.birdCount)) ? Number(options.birdCount) : 1,
     };
     this.firstTurnTing = [false, false, false, false];
     this.lastHuResult = null;
     this.gangFlowerPlayer = -1;
     this.pendingGangDraw = null;
     this.gangDrawSerial = 0;
+    this.tingLocks = [null, null, null, null];
+    this.gangLocks = [null, null, null, null];
+    this.lastDrawnTiles = [null, null, null, null];
+    this.draggedEarthHu = [false, false, false, false];
+    this.consecutiveGangCount = [0, 0, 0, 0];
+    this.winContext = null;
+    this.firstTurnOpportunity = [true, true, true, true];
+    this.additionalHuResults = [];
 
     // 游戏运行时状态
     this.wallTiles = [];
@@ -138,6 +150,14 @@ export class GameRoom {
     this.gangFlowerPlayer = -1;
     this.pendingGangDraw = null;
     this.pendingActions = null;
+    this.tingLocks = [null, null, null, null];
+    this.gangLocks = [null, null, null, null];
+    this.lastDrawnTiles = [null, null, null, null];
+    this.draggedEarthHu = [false, false, false, false];
+    this.consecutiveGangCount = [0, 0, 0, 0];
+    this.winContext = null;
+    this.firstTurnOpportunity = [true, true, true, true];
+    this.additionalHuResults = [];
 
     if (this.roundNumber === 1 || this.options.dealerMode === 'random') {
       this.dealerIndex = Math.floor(Math.random() * 4);
@@ -173,10 +193,13 @@ export class GameRoom {
     this.currentPlayerIndex = this.dealerIndex;
 
     // 起手胡与起手报听：庄家可选择胡，闲家记录“听”状态。
-    const dealerCheck = HuCalculator.checkFirstTurn(this.hands[this.dealerIndex], this.wangTile, true);
+    const dealerCheck = HuCalculator.checkFirstTurn(this.hands[this.dealerIndex], this.wangTile, true, this.diTile);
+    this.firstTurnOpportunity[this.dealerIndex] = false;
     for (let i = 0; i < 4; i++) {
       if (i === this.dealerIndex) continue;
-      this.firstTurnTing[i] = HuCalculator.checkFirstTurn(this.hands[i], this.wangTile, false).canFirstTurnTing;
+      const firstCheck = HuCalculator.checkFirstTurn(this.hands[i], this.wangTile, false, this.diTile);
+      this.firstTurnTing[i] = firstCheck.canFirstTurnTing;
+      if (firstCheck.canFirstTurnTing) this.tingLocks[i] = new Set(firstCheck.winningTiles);
     }
 
     // 通知每个人他的牌和王
@@ -232,8 +255,15 @@ export class GameRoom {
     const idx = hand.indexOf(tile);
     console.log(`[服务器] hand中查找${tile}: idx=${idx}, hand前5=[${hand.slice(0,5)}]`);
     if (idx === -1) { console.log('[服务器] 手牌中找不到该牌!'); return; }
+    const locked = this.tingLocks[playerIndex] || this.gangLocks[playerIndex];
+    if (locked && this.lastDrawnTiles[playerIndex] != null && tile !== this.lastDrawnTiles[playerIndex]) {
+      this.sendTo(playerIndex, { type: 'error', message: '报听或开杠后必须摸什么打什么' });
+      return;
+    }
 
     hand.splice(idx, 1); // 不排序，保持新牌在最右侧
+    this.firstTurnOpportunity[playerIndex] = false;
+    this.lastDrawnTiles[playerIndex] = null;
     this.discards.push({ value: tile, from: playerIndex });
     this.lastDiscard = { tile, fromPlayer: playerIndex };
     console.log(`[服务器] 玩家${playerIndex} 打出 ${tile}, 弃牌池共 ${this.discards.length} 张`);
@@ -253,11 +283,14 @@ export class GameRoom {
     }
     const tile = this.physicalDraw();
     this.hands[playerIndex].push(tile); // 不排序，保留玩家自定义顺序
+    this.lastDrawnTiles[playerIndex] = tile;
     this.sendTo(playerIndex, { type: 'drew_tile', tile });
     this.broadcastPublic();
 
     // 自摸检测
-    const huCheck = HuCalculator.checkHu(this.hands[playerIndex], this.wangTile, this.diTile, false);
+    const huCheck = this.checkPlayerHu(playerIndex, this.hands[playerIndex], {
+      firstTurn: this.firstTurnOpportunity[playerIndex],
+    });
     if (huCheck.canHu) {
       this.sendTo(playerIndex, { type: 'can_zimo', result: huCheck });
     }
@@ -285,9 +318,16 @@ export class GameRoom {
         const handToCheck = (isDiscardHu || isRobGangHu)
           ? [...this.hands[playerIndex], externalTile]
           : [...this.hands[playerIndex]];
-        let huCheck = HuCalculator.checkHu(handToCheck, this.wangTile, this.diTile, false);
+        let huCheck = this.checkPlayerHu(playerIndex, handToCheck, { robGang: isRobGangHu });
         if (huCheck.canDrag && combo === 'dihu_drag') {
-          huCheck = { ...huCheck, type: '地胡带拖', score: 9, canDrag: false };
+          this.draggedEarthHu[playerIndex] = true;
+          if (pa) {
+            pa.respondedPlayers.add(playerIndex);
+            pa.actionResponded = pa.respondedPlayers.size;
+            if (pa.actionResponded >= pa.responderCount) this.resolveActions();
+          }
+          this.sendTo(playerIndex, { type: 'dihu_dragged' });
+          return;
         } else if (huCheck.canDrag && combo === 'dihu_direct') {
           huCheck = { ...huCheck, type: '地胡', score: 6, canDrag: false };
         }
@@ -298,6 +338,11 @@ export class GameRoom {
           return;
         }
         this.lastHuResult = huCheck;
+        this.winContext = isRobGangHu
+          ? { type: 'robGang', payer: pa.robGang.playerIndex }
+          : isDiscardHu
+            ? { type: 'discard', payer: this.lastDiscard.fromPlayer }
+            : { type: 'selfDraw' };
 
         this.winTile = (isDiscardHu || isRobGangHu)
           ? externalTile
@@ -309,7 +354,7 @@ export class GameRoom {
         }
         pa.respondedPlayers.add(playerIndex);
         pa.actionResponded = pa.respondedPlayers.size;
-        pa.actionResults.push({ player: playerIndex, action: 'hu', combo: null });
+        pa.actionResults.push({ player: playerIndex, action: 'hu', combo: null, huCheck });
         if (pa.actionResponded >= pa.responderCount) this.resolveActions();
         return;
       }
@@ -320,7 +365,7 @@ export class GameRoom {
         }
         const buGang = RuleChecker.canBuGang(this.hands[playerIndex], this.exposed[playerIndex], this.wangTile)[0];
         if (buGang) { this.beginBuGang(playerIndex, buGang); return; }
-        const gangTile = RuleChecker.canAnGang(this.hands[playerIndex], this.wangTile)[0];
+        const gangTile = RuleChecker.canAnGang(this.hands[playerIndex], this.wangTile, this.exposed[playerIndex])[0];
         if (gangTile == null) { this.sendTo(playerIndex, { type: 'error', message: '当前不能杠牌' }); return; }
         this.executeAnGang(playerIndex, gangTile);
         return;
@@ -367,11 +412,12 @@ export class GameRoom {
       const p = (discarderIndex + i) % 4;
       const hand = this.hands[p];
 
-      const huCheck = HuCalculator.checkHu([...hand, targetTile], this.wangTile, this.diTile, false);
+      const huCheck = this.checkPlayerHu(p, [...hand, targetTile]);
       if (huCheck.canHu && huCheck.canCatchCannon) actions.hu.push(p);
-      if (RuleChecker.canMingGang(hand, targetTile, this.wangTile)) actions.gang.push(p);
-      if (RuleChecker.canPeng(hand, targetTile)) actions.peng.push(p);
-      if (i === 1) {
+      const locked = this.tingLocks[p] || this.gangLocks[p];
+      if (!locked && RuleChecker.canMingGang(hand, targetTile, this.wangTile, this.exposed[p])) actions.gang.push(p);
+      if (!locked && RuleChecker.canPeng(hand, targetTile)) actions.peng.push(p);
+      if (!locked && i === 1) {
         const combos = RuleChecker.canChi(hand, targetTile);
         if (combos) { actions.chi = p; chiCombos = combos; }
       }
@@ -445,8 +491,16 @@ export class GameRoom {
     const nearest = (results) => results.sort((a, b) =>
       ((a.player - discarder + 4) % 4) - ((b.player - discarder + 4) % 4)
     )[0];
-    const huResult = nearest(actionResults.filter(r => r.action === 'hu' && actions.hu.includes(r.player)));
+    const huResults = actionResults.filter(r => r.action === 'hu' && actions.hu.includes(r.player));
+    const huResult = nearest(huResults);
     if (huResult) {
+      this.winContext = pa.robGang
+        ? { type: 'robGang', payer: pa.robGang.playerIndex }
+        : { type: 'discard', payer: discarder };
+      this.lastHuResult = huResult.huCheck || this.lastHuResult;
+      this.additionalHuResults = this.options.multiHu
+        ? huResults.filter(result => result.player !== huResult.player)
+        : [];
       this.endRound(huResult.player);
       return;
     }
@@ -520,8 +574,8 @@ export class GameRoom {
     const robbers = [];
     for (let distance = 1; distance <= 3; distance++) {
       const player = (playerIndex + distance) % 4;
-      const result = HuCalculator.checkHu([...this.hands[player], option.tile], this.wangTile, this.diTile, false);
-      if (result.canHu) robbers.push(player);
+      const result = this.checkPlayerHu(player, [...this.hands[player], option.tile], { robGang: true });
+      if (result.canHu && result.wangCount < 3) robbers.push(player);
     }
 
     const completeBuGang = () => {
@@ -529,6 +583,7 @@ export class GameRoom {
       if (!currentGroup || currentGroup.type !== 'peng') return;
       currentGroup.type = 'bugang';
       currentGroup.tiles.push(option.tile);
+      this.lockGangShape(playerIndex);
       this.currentPlayerIndex = playerIndex;
       this.broadcastPublic();
       this.startGangDraw(playerIndex, 'bugang');
@@ -581,6 +636,7 @@ export class GameRoom {
     for (let i = 0; i < 3; i++) hand.splice(hand.indexOf(tile), 1);
     this.discards.pop();
     this.exposed[playerIndex].push({ type: 'minggang', tiles: [tile, tile, tile, tile] });
+    this.lockGangShape(playerIndex);
     this.currentPlayerIndex = playerIndex;
     this.broadcastPublic();
     this.startGangDraw(playerIndex, 'minggang');
@@ -590,6 +646,7 @@ export class GameRoom {
     const hand = this.hands[playerIndex];
     for (let i = 0; i < 4; i++) hand.splice(hand.indexOf(tile), 1);
     this.exposed[playerIndex].push({ type: 'angang', tiles: [tile, tile, tile, tile] });
+    this.lockGangShape(playerIndex);
     this.currentPlayerIndex = playerIndex;
     this.broadcastPublic();
     // 暗杠不检查抢杠，直接进入骰子开牌流程。
@@ -598,6 +655,7 @@ export class GameRoom {
 
   startGangDraw(playerIndex, gangType) {
     this.gangFlowerPlayer = playerIndex;
+    this.consecutiveGangCount[playerIndex]++;
     const count = this.options.gangDrawCount;
     const remainingIndices = this.wallTiles.map((tile, index) => tile != null ? index : -1).filter(index => index >= 0);
     if (remainingIndices.length < count) { this.endRound(-1); return; }
@@ -631,8 +689,25 @@ export class GameRoom {
     if (pending.timeoutId) clearTimeout(pending.timeoutId);
     const playerIndex = pending.currentPlayer;
     const choices = pending.tiles.map(tile => {
-      const result = HuCalculator.checkHu([...this.hands[playerIndex], tile], this.wangTile, this.diTile, false);
-      return { tile, canHu: result.canHu, type: result.type || '', score: result.score || 0 };
+      const result = this.checkPlayerHu(playerIndex, [...this.hands[playerIndex], tile]);
+      const canContinuousGang = this.options.continuousGang
+        && this.options.gangDrawCount === 1
+        && playerIndex === pending.gangPlayer;
+      const gangTiles = canContinuousGang
+        ? RuleChecker.canAnGang(
+          [...this.hands[playerIndex], tile],
+          this.wangTile,
+          this.exposed[playerIndex],
+        )
+        : [];
+      return {
+        tile,
+        canHu: result.canHu,
+        canGang: gangTiles.length > 0,
+        gangTile: gangTiles[0] ?? null,
+        type: result.type || '',
+        score: result.score || 0,
+      };
     });
     this.sendTo(playerIndex, {
       type: 'gang_draw_prompt', gangPlayer: pending.gangPlayer, gangType: pending.gangType,
@@ -656,12 +731,34 @@ export class GameRoom {
     if (pending.timeoutId) { clearTimeout(pending.timeoutId); pending.timeoutId = null; }
     if (tile != null) {
       if (!pending.tiles.includes(tile)) { this.applyZhaHu(playerIndex); return; }
-      const result = HuCalculator.checkHu([...this.hands[playerIndex], tile], this.wangTile, this.diTile, false);
-      if (!result.canHu) { this.applyZhaHu(playerIndex); return; }
+      const result = this.checkPlayerHu(playerIndex, [...this.hands[playerIndex], tile]);
+      if (!result.canHu) {
+        const canContinuousGang = this.options.continuousGang
+          && this.options.gangDrawCount === 1
+          && playerIndex === pending.gangPlayer;
+        const gangTile = canContinuousGang
+          ? RuleChecker.canAnGang(
+            [...this.hands[playerIndex], tile],
+            this.wangTile,
+            this.exposed[playerIndex],
+          )[0]
+          : null;
+        if (gangTile == null) { this.applyZhaHu(playerIndex); return; }
+        this.pendingGangDraw = null;
+        this.hands[playerIndex].push(tile);
+        this.executeAnGang(playerIndex, gangTile);
+        return;
+      }
       this.pendingGangDraw = null;
-      this.lastHuResult = { ...result, type: result.type === '平胡' ? '杠上花' : `${result.type}·杠上花` };
+      const isGangPlayer = playerIndex === pending.gangPlayer;
+      this.lastHuResult = isGangPlayer
+        ? { ...result, type: `${result.type}·杠上花`, types: [...result.types, '杠上花'] }
+        : result;
       this.winTile = tile;
-      this.gangFlowerPlayer = playerIndex;
+      this.winContext = isGangPlayer
+        ? { type: 'gangFlower' }
+        : { type: 'gangOther', payer: pending.gangPlayer };
+      this.gangFlowerPlayer = isGangPlayer ? playerIndex : -1;
       this.endRound(playerIndex);
       return;
     }
@@ -712,7 +809,12 @@ export class GameRoom {
     }
     const tile = this.physicalDraw();
     this.hands[cp].push(tile); // 不排序，新牌留在最右侧
+    this.lastDrawnTiles[cp] = tile;
     this.sendTo(cp, { type: 'drew_tile', tile });
+    const firstResult = this.checkPlayerHu(cp, this.hands[cp], {
+      firstTurn: this.firstTurnOpportunity[cp],
+    });
+    if (firstResult.canHu) this.sendTo(cp, { type: 'can_zimo', result: firstResult });
     this.broadcastPublic();
   }
 
@@ -720,29 +822,55 @@ export class GameRoom {
     if (this.pendingGangDraw?.timeoutId) clearTimeout(this.pendingGangDraw.timeoutId);
     this.pendingGangDraw = null;
     this.state = 'SETTLEMENT';
-    // 赢家坐庄，流局轮转
+    // 赢家坐庄；流局原庄继续。
     if (winnerIndex >= 0) {
-      this.dealerIndex = winnerIndex;
-    } else {
-      this.dealerIndex = (this.dealerIndex + 1) % 4;
+      if (this.options.dealerMode === 'winner') this.dealerIndex = winnerIndex;
     }
     // 联机不自动改分，仅提供牌型、番数、扎鸟、杠倍参考，玩家自行转分。
     let settlementReference = null;
     if (winnerIndex >= 0) {
-      const hu = this.lastHuResult || HuCalculator.checkHu(this.hands[winnerIndex], this.wangTile, this.diTile, false);
-      const baseFan = Math.max(1, Math.round((hu.score || 3) / 3));
-      const gangMultiplier = this.gangFlowerPlayer === winnerIndex ? 2 : 1;
-      const bird = this.options.zhaNiao ? this.drawBirdReference(winnerIndex) : { enabled: false, type: '未启用', multiplier: 1, tile: null };
+      const hu = this.lastHuResult || this.checkPlayerHu(winnerIndex, this.hands[winnerIndex]);
+      const baseFan = hu.baseFan || Math.max(1, Math.round((hu.score || 3) / 3));
+      const hardMultiplier = hu.hardMultiplier || 1;
+      const gangMultiplier = this.gangFlowerPlayer === winnerIndex
+        ? 2 ** Math.max(1, this.consecutiveGangCount[winnerIndex]) : 1;
+      const birds = this.options.zhaNiao ? this.drawBirdReferences(winnerIndex) : [];
+      const payments = this.calculatePayments(winnerIndex, baseFan * hardMultiplier * gangMultiplier, birds);
+      payments.forEach(({ payer, amount }) => {
+        this.players[payer].score -= amount;
+        this.players[winnerIndex].score += amount;
+        this.totalScores[payer] -= amount;
+        this.totalScores[winnerIndex] += amount;
+      });
       settlementReference = {
         huType: hu.type || '平胡', baseFan,
-        zhaNiao: bird,
+        hardMultiplier,
+        zhaNiao: birds,
         gangMultiplier,
-        referenceFan: baseFan * bird.multiplier * gangMultiplier,
+        payments,
+        referenceFan: baseFan * hardMultiplier * gangMultiplier,
       };
+      const additionalSettlements = this.additionalHuResults.map(({ player, huCheck }) => {
+        const extraBaseFan = huCheck.baseFan || 1;
+        const extraHard = huCheck.hardMultiplier || 1;
+        const extraBirds = this.options.zhaNiao ? this.drawBirdReferences(player) : [];
+        const extraPayments = this.calculatePayments(player, extraBaseFan * extraHard, extraBirds);
+        extraPayments.forEach(({ payer, amount }) => {
+          this.players[payer].score -= amount;
+          this.players[player].score += amount;
+          this.totalScores[payer] -= amount;
+          this.totalScores[player] += amount;
+        });
+        return { winnerIndex: player, huType: huCheck.type, payments: extraPayments, zhaNiao: extraBirds };
+      });
+      settlementReference.additionalWinners = additionalSettlements;
     }
     this.broadcast({
       type: 'round_end',
       winnerIndex,
+      winnerIndexes: winnerIndex >= 0
+        ? [winnerIndex, ...this.additionalHuResults.map(result => result.player)]
+        : [],
       hands: this.hands,
       winTile: this.winTile || null,
       winWasDiscard: this.winWasDiscard,
@@ -755,12 +883,69 @@ export class GameRoom {
   }
 
   drawBirdReference(winnerIndex) {
-    if (this.deckRemaining <= 4) return { enabled: true, type: '无牌可扎', multiplier: 1, tile: null };
+    if (this.deckRemaining <= 0) return { enabled: true, type: '无牌可扎', hitPlayers: [], tile: null };
     const tile = this.physicalDraw();
     const value = tile % 10;
-    if ([1, 5, 9].includes(value)) return { enabled: true, type: '全中', multiplier: 2, tile };
+    if ([1, 5, 9].includes(value)) {
+      return { enabled: true, type: '全中', hitPlayers: [1, 2, 3].map(d => (winnerIndex + d) % 4), tile };
+    }
     const labels = { 2: '下家中', 6: '下家中', 3: '对家中', 7: '对家中', 4: '上家中', 8: '上家中' };
-    return { enabled: true, type: labels[value] || '未中', multiplier: labels[value] ? 2 : 1, tile, winnerIndex };
+    const distance = ({ 2: 1, 6: 1, 3: 2, 7: 2, 4: 3, 8: 3 })[value];
+    return { enabled: true, type: labels[value] || '未中', hitPlayers: distance ? [(winnerIndex + distance) % 4] : [], tile, winnerIndex };
+  }
+
+  drawBirdReferences(winnerIndex) {
+    return Array.from({ length: this.options.birdCount }, () => this.drawBirdReference(winnerIndex));
+  }
+
+  calculatePayments(winnerIndex, baseAmount, birds) {
+    const ordinaryPayers = [1, 2, 3].map(distance => (winnerIndex + distance) % 4);
+    const amountFor = payer => {
+      const birdMultiplier = birds.some(bird => bird.hitPlayers?.includes(payer)) ? 2 : 1;
+      return { payer, amount: baseAmount * birdMultiplier, birdMultiplier };
+    };
+    if (this.winContext?.type === 'discard') return [amountFor(this.winContext.payer)];
+    if (['robGang', 'gangOther'].includes(this.winContext?.type)) {
+      const components = ordinaryPayers.map(amountFor);
+      return [{
+        payer: this.winContext.payer,
+        amount: components.reduce((sum, item) => sum + item.amount, 0),
+        birdMultiplier: null,
+        components,
+      }];
+    }
+    return ordinaryPayers.map(amountFor);
+  }
+
+  huOptions(playerIndex) {
+    return {
+      exposedGroups: this.exposed[playerIndex],
+      luxurySevenPairs: this.options.luxurySevenPairs,
+    };
+  }
+
+  checkPlayerHu(playerIndex, tiles, { robGang = false, firstTurn = false } = {}) {
+    const result = HuCalculator.checkHu(tiles, this.wangTile, this.diTile, firstTurn, {
+      ...this.huOptions(playerIndex),
+      isDealer: playerIndex === this.dealerIndex,
+    });
+    if (!result.canHu) return result;
+    const lock = this.gangLocks[playerIndex] || this.tingLocks[playerIndex];
+    const winningTile = tiles[tiles.length - 1];
+    if (lock && !lock.has(winningTile)) return { ...result, canHu: false };
+    if (this.draggedEarthHu[playerIndex] && result.types?.length === 1 && result.types[0] === '地胡') {
+      return { ...result, canHu: false };
+    }
+    if (robGang && result.wangCount >= 3) return { ...result, canHu: false };
+    return result;
+  }
+
+  lockGangShape(playerIndex) {
+    // 此方法在副露已经更新后调用，保存开杠后仍允许胡的原听牌集合。
+    const winningTiles = RuleChecker.getTingTiles(
+      this.hands[playerIndex], this.wangTile, this.exposed[playerIndex]
+    );
+    this.gangLocks[playerIndex] = new Set(winningTiles);
   }
 
   // 玩家确认继续（联机模式四人全部确认后开新局）

@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { HuCalculator } from '../game/HuCalculator.js';
+import { RuleChecker } from '../game/RuleChecker.js';
+import { GameRoom } from '../GameRoom.js';
+
+const hu = (hand, wang = 39, di = null, options = {}) =>
+  HuCalculator.checkHu(hand, wang, di, false, options);
+
+assert.equal(
+  hu([12, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 31, 31, 31]).canHu,
+  false,
+  '顺子不得跨花色',
+);
+assert.equal(RuleChecker.canChi([20, 21], 19), false, '吃牌不得跨花色或使用非法牌值');
+
+const wangAtSequenceStart = hu(
+  [12, 12, 11, 12, 13, 21, 22, 23, 31, 32, 33, 38, 39, 36],
+  36,
+);
+assert.equal(wangAtSequenceStart.canHu, true, '王应能补在七八九顺子的开头');
+
+const jiang = hu([12, 12, 12, 15, 15, 15, 18, 18, 18, 22, 22, 25, 25, 28]);
+assert.equal(jiang.canHu, true, '将将胡不要求拆成普通结构');
+assert.ok(jiang.types.includes('将将胡'));
+
+const earth = hu([11, 11, 11, 13, 14, 16, 17, 19, 21, 23, 24, 26, 27, 29], 39, 11);
+assert.equal(earth.canHu, true, '三张真实地牌可以直接地胡');
+assert.equal(earth.canDrag, true);
+
+const wangOriginal = hu([12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 19, 31, 31, 31], 19);
+assert.equal(wangOriginal.wangUsedAsWild, 0, '王应能全部作为原牌解释');
+assert.equal(wangOriginal.isHardDealer, true, '王全部作原牌应算硬庄');
+assert.equal(wangOriginal.canCatchCannon, false, '三王即使作原牌也只能自摸');
+
+const specialWithWang = hu([12, 12, 12, 15, 15, 15, 18, 18, 18, 22, 22, 22, 25, 28], 28);
+assert.ok(specialWithWang.types.includes('将将胡'));
+assert.equal(specialWithWang.canCatchCannon, true, '不超过两张王的特殊牌型允许抓炮');
+
+const exposedMixedSuit = hu(
+  [12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 19],
+  39,
+  null,
+  { exposedGroups: [{ type: 'peng', tiles: [21, 21, 21] }] },
+);
+assert.equal(exposedMixedSuit.isQingYiSe, false, '清一色必须检查副露');
+
+const black = HuCalculator.checkHu(
+  [11, 13, 14, 16, 17, 19, 21, 23, 24, 26, 27, 29, 31, 33],
+  39,
+  null,
+  true,
+  { isDealer: false },
+);
+assert.ok(black.types.includes('黑天胡'), '四名玩家首轮都应能判断黑天胡');
+assert.equal(black.types.includes('起手胡'), false, '闲家黑天胡不应被标成庄家起手胡');
+
+const messages = [[], [], [], []];
+const room = new GameRoom('RULES', () => {}, { zhaNiao: false });
+room.players = messages.map((queue, index) => ({
+  name: `P${index}`, avatar: '', score: 0, ready: false, connected: true,
+  ws: { readyState: 1, send: data => queue.push(JSON.parse(data)) },
+}));
+room.state = 'PLAYING';
+room.dealerIndex = 2;
+room.endRound(-1);
+assert.equal(room.dealerIndex, 2, '流局后原庄继续坐庄');
+
+console.log('rules-v1.test: ok');

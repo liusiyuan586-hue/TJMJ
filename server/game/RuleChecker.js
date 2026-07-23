@@ -21,7 +21,7 @@ export class RuleChecker {
    * @param {Number} wangTile 王牌(癞子)
    * @returns {Boolean}
    */
-  static canMingGang(handTiles, targetTile, wangTile) {
+  static canMingGang(handTiles, targetTile, wangTile, exposedGroups = []) {
     const count = handTiles.filter(t => t === targetTile).length;
     if (count < 3) return false;
 
@@ -34,7 +34,10 @@ export class RuleChecker {
     // 杠后手牌数应为 3n+1 形式（差一张成胡）
     if (remaining.length % 3 !== 1) return false;
 
-    return RuleChecker.isTing(remaining, wangTile);
+    return RuleChecker.isTing(remaining, wangTile, [
+      ...exposedGroups,
+      { type: 'minggang', tiles: [targetTile, targetTile, targetTile, targetTile] },
+    ]);
   }
 
   /**
@@ -44,7 +47,7 @@ export class RuleChecker {
    * @param {Number} wangTile 王牌(癞子)
    * @returns {Array} 返回所有可以暗杠的牌值列表
    */
-  static canAnGang(handTiles, wangTile) {
+  static canAnGang(handTiles, wangTile, exposedGroups = []) {
     const counts = {};
     for (let tile of handTiles) {
       counts[tile] = (counts[tile] || 0) + 1;
@@ -61,7 +64,11 @@ export class RuleChecker {
         }
 
         // 杠后手牌数应为 3n+1 形式
-        if (remaining.length % 3 === 1 && RuleChecker.isTing(remaining, wangTile)) {
+        const prospectiveGroups = [
+          ...exposedGroups,
+          { type: 'angang', tiles: [tileVal, tileVal, tileVal, tileVal] },
+        ];
+        if (remaining.length % 3 === 1 && RuleChecker.isTing(remaining, wangTile, prospectiveGroups)) {
           gangTiles.push(tileVal);
         }
       }
@@ -78,7 +85,7 @@ export class RuleChecker {
       if (!handTiles.includes(tile)) return;
       const remaining = [...handTiles];
       remaining.splice(remaining.indexOf(tile), 1);
-      if (remaining.length % 3 === 1 && RuleChecker.isTing(remaining, wangTile)) {
+      if (remaining.length % 3 === 1 && RuleChecker.isTing(remaining, wangTile, exposedGroups)) {
         results.push({ tile, groupIndex });
       }
     });
@@ -95,37 +102,12 @@ export class RuleChecker {
    * @param {Number} wangTile 王牌(癞子)
    * @returns {Boolean}
    */
-  static isTing(handTiles, wangTile) {
-    if (handTiles.length % 3 !== 1) return false;
+  static isTing(handTiles, wangTile, exposedGroups = []) {
+    return HuCalculator.getWinningTiles(handTiles, wangTile, null, { exposedGroups }).length > 0;
+  }
 
-    // 收集已有花色
-    const suitSet = new Set(handTiles.map(t => Math.floor(t / 10)));
-    // 也加入王牌的花色
-    if (wangTile) suitSet.add(Math.floor(wangTile / 10));
-
-    // 枚举所有可能的牌
-    const candidates = [];
-    for (let suit of suitSet) {
-      for (let num = 1; num <= 9; num++) {
-        candidates.push(suit * 10 + num);
-      }
-    }
-    // 也加入其他花色的258（可能作将）
-    for (let suit = 1; suit <= 3; suit++) {
-      if (!suitSet.has(suit)) {
-        for (let num of [2, 5, 8]) {
-          candidates.push(suit * 10 + num);
-        }
-      }
-    }
-
-    for (let tile of candidates) {
-      const testHand = [...handTiles, tile];
-      const result = HuCalculator.checkHu(testHand, wangTile, null, false);
-      if (result.canHu) return true;
-    }
-
-    return false;
+  static getTingTiles(handTiles, wangTile, exposedGroups = []) {
+    return HuCalculator.getWinningTiles(handTiles, wangTile, null, { exposedGroups });
   }
 
   /**
@@ -134,6 +116,9 @@ export class RuleChecker {
    * @returns {Array|false} 返回所有能吃的组合 [ [...2cards], ... ]
    */
   static canChi(handTiles, targetTile) {
+    const suit = Math.floor(targetTile / 10);
+    const rank = targetTile % 10;
+    if (suit < 1 || suit > 3 || rank < 1 || rank > 9) return false;
     // 提取手牌中所有的唯一牌值（去重，方便判断）
     const uniqueTiles = [...new Set(handTiles)];
     const has = (tile) => uniqueTiles.includes(tile);
@@ -141,15 +126,15 @@ export class RuleChecker {
     let combinations = [];
 
     // 组合1: 目标牌是最大的 (比如打出 3，你手里有 1 和 2)
-    if (has(targetTile - 2) && has(targetTile - 1)) {
+    if (rank >= 3 && has(targetTile - 2) && has(targetTile - 1)) {
       combinations.push([targetTile - 2, targetTile - 1]);
     }
     // 组合2: 目标牌在中间 (比如打出 3，你手里有 2 和 4)
-    if (has(targetTile - 1) && has(targetTile + 1)) {
+    if (rank >= 2 && rank <= 8 && has(targetTile - 1) && has(targetTile + 1)) {
       combinations.push([targetTile - 1, targetTile + 1]);
     }
     // 组合3: 目标牌是最小的 (比如打出 3，你手里有 4 和 5)
-    if (has(targetTile + 1) && has(targetTile + 2)) {
+    if (rank <= 7 && has(targetTile + 1) && has(targetTile + 2)) {
       combinations.push([targetTile + 1, targetTile + 2]);
     }
 

@@ -103,7 +103,11 @@
             <div class="room-rules-card">
               <div class="room-rules-title">创建房间玩法</div>
               <label class="rule-option"><span>扎鸟</span><input type="checkbox" v-model="roomOptions.zhaNiao" /></label>
+              <label class="rule-option" v-if="roomOptions.zhaNiao"><span>扎鸟数</span><select v-model.number="roomOptions.birdCount"><option :value="1">1 张</option><option :value="2">2 张</option><option :value="3">3 张</option></select></label>
               <label class="rule-option"><span>杠后开牌</span><select v-model.number="roomOptions.gangDrawCount"><option :value="1">开 1 张</option><option :value="2">开 2 张</option><option :value="3">开 3 张</option></select></label>
+              <label class="rule-option"><span>一炮多响</span><input type="checkbox" v-model="roomOptions.multiHu" /></label>
+              <label class="rule-option"><span>连续杠</span><input type="checkbox" v-model="roomOptions.continuousGang" :disabled="roomOptions.gangDrawCount !== 1" /></label>
+              <label class="rule-option"><span>豪华七小对</span><input type="checkbox" v-model="roomOptions.luxurySevenPairs" /></label>
               <label class="rule-option"><span>庄家规则</span><select v-model="roomOptions.dealerMode"><option value="winner">赢家连庄</option><option value="random">每局随机</option></select></label>
               <label class="rule-option"><span>对局局数</span><select v-model.number="roomOptions.roundCount"><option :value="4">4 局</option><option :value="8">8 局</option><option :value="16">16 局</option></select></label>
             </div>
@@ -261,10 +265,10 @@
             <p>骰子 {{ gangDrawChoice.dice[0] }} + {{ gangDrawChoice.dice[1] }}，请选择能胡的一张牌</p>
             <div class="gang-choice-tiles">
               <button v-for="(choice, choiceIndex) in gangDrawChoice.choices" :key="`${choice.tile}-${choiceIndex}`" class="gang-choice-tile"
-                :class="{ legal: choice.canHu }" :disabled="!choice.canHu" @click="chooseGangDrawTile(choice.tile)">
+                :class="{ legal: choice.canHu || choice.canGang }" :disabled="!choice.canHu && !choice.canGang" @click="chooseGangDrawTile(choice.tile)">
                 <img :src="getImg('3d/lay_1.png')" class="gang-choice-bg" />
                 <img :src="getImg(`tiles/${choice.tile}.png`)" class="gang-choice-face" />
-                <span>{{ choice.canHu ? (choice.type || '可胡') : '不能胡' }}</span>
+                <span>{{ choice.canHu ? (choice.type || '可胡') : choice.canGang ? '可连续杠' : '不能胡' }}</span>
               </button>
             </div>
             <button class="gang-pass-btn" @click="passGangDraw">都不胡，传给下家</button>
@@ -302,7 +306,8 @@
             <div class="settlement-reference" v-if="settlementReference">
               <span>牌型：{{ settlementReference.huType }}</span>
               <span>基础 {{ settlementReference.baseFan }} 番</span>
-              <span>扎鸟：{{ settlementReference.zhaNiao.type }} ×{{ settlementReference.zhaNiao.multiplier }}</span>
+              <span>扎鸟：{{ settlementReference.zhaNiao?.length ? settlementReference.zhaNiao.map(item => item.type).join('、') : '未启用' }}</span>
+              <span>硬庄：×{{ settlementReference.hardMultiplier || 1 }}</span>
               <span>杠倍：×{{ settlementReference.gangMultiplier }}</span>
               <strong>参考：{{ settlementReference.referenceFan }} 番</strong>
               <small>仅供参考，请点击玩家分数手动转分</small>
@@ -600,7 +605,16 @@ const multiState = reactive({
   error: '',
   playerName: 'NPC' + Math.floor(Math.random() * 90 + 10),
 });
-const roomOptions = reactive({ zhaNiao: true, gangDrawCount: 1, dealerMode: 'winner', roundCount: 16 });
+const roomOptions = reactive({
+  zhaNiao: true,
+  birdCount: 1,
+  gangDrawCount: 1,
+  multiHu: false,
+  continuousGang: false,
+  luxurySevenPairs: false,
+  dealerMode: 'winner',
+  roundCount: 16,
+});
 const gangDrawChoice = reactive({ active: false, tiles: [], choices: [], dice: [1, 1], gangType: '', position: 1 });
 const gangDrawWaiting = reactive({ active: false, currentPlayer: -1, tiles: [] });
 const diceRolling = ref(false);
@@ -2406,7 +2420,7 @@ const handleZhaHu = (playerIndex) => {
 // sourceDiscarderIndex: 抓炮时打出牌的人的index（自摸时为 -1）
 // winTile: 胡的那张牌（抓炮时需要额外加入手牌）
 const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1, winTile = null) => {
-  // 扎鸟（仅展示，不计分）
+  // 扎鸟
   zhaNiao(playerIndex);
   const niaoInfo = gameState.zhaNiaoResult;
 
@@ -2424,12 +2438,16 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
 
   // 自动计分结算
   if (gameMode.value === 'single') {
-    [0,1,2,3].forEach(i => {
-      if (i !== playerIndex) {
-        const pay = Math.floor(Math.random() * 10) + 1;
-        gameState.players[playerIndex].score += pay;
-        gameState.players[i].score -= pay;
-      }
+    const baseAmount = Math.max(1, huResult.baseFan || 1)
+      * (huResult.hardMultiplier || 1);
+    const losers = isSelfDraw
+      ? [0, 1, 2, 3].filter(index => index !== playerIndex)
+      : [sourceDiscarderIndex];
+    losers.forEach(index => {
+      const birdHit = niaoInfo?.pos === 'all' || niaoInfo?.pos === index;
+      const pay = baseAmount * (birdHit ? 2 : 1);
+      gameState.players[playerIndex].score += pay;
+      gameState.players[index].score -= pay;
     });
   }
 
@@ -2488,8 +2506,8 @@ const handleDiHuDrag = () => {
     return;
   }
   if (!gameState.pendingDiHuChoice) return;
-  const dragResult = { canHu: true, type: "地胡带拖", score: 9, hasWang: false, canCatchCannon: true, canDrag: false };
-  finalizeHu(0, dragResult, true);
+  // 带拖表示放弃本次地胡，继续当前回合。
+  gameState.pendingDiHuChoice = null;
 };
 
 const nextTurn = () => {
