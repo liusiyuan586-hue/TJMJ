@@ -88,7 +88,7 @@
 
         <!-- 联机大厅 -->
         <div class="ready-overlay" v-if="gameState.gamePhase === 'WAITING' && gameMode === 'multi'">
-          <div v-if="!netState.roomId" class="lobby-dialog">
+          <div v-if="!netState.roomId" class="lobby-dialog create-room-dialog">
             <h2>联机大厅</h2>
             <div class="nickname-row">
               <div class="memory-wrap">
@@ -3052,12 +3052,35 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .action-btn.active { background: linear-gradient(145deg, #d6a94f, #986a24); border-color: #f6dda4; box-shadow: 0 6px 18px rgba(193,139,44,.38); }
 .ready-overlay, .settlement-overlay, .showdown-overlay, .numpad-overlay, .dihu-choice-overlay { background: rgba(2,11,8,.78); backdrop-filter: blur(8px); }
 .lobby-dialog, .settlement-panel, .showdown-panel, .numpad-panel, .dihu-dialog { background: linear-gradient(155deg, #183b2d, #0b2018); border: 1px solid rgba(226,190,121,.55); border-radius: 20px; box-shadow: 0 22px 60px rgba(0,0,0,.48); }
-.lobby-dialog { min-width: 310px; max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; padding: 28px; }
+.lobby-dialog { min-width: 310px; box-sizing: border-box; padding: 28px; }
+.create-room-dialog { width: min(620px, calc(100vw - 48px)); padding: 18px 26px; }
+.create-room-dialog h2 { margin: 0 0 10px; }
+.create-room-dialog .nickname-row { margin: 6px auto; }
+.create-room-dialog .room-rules-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+  row-gap: 2px;
+  width: 100%;
+  margin: 8px auto;
+  padding: 9px 18px;
+}
+.create-room-dialog .room-rules-title { grid-column: 1 / -1; margin-bottom: 2px; }
+.create-room-dialog .rule-option { min-height: 30px; margin: 0; }
+.create-room-dialog .lobby-btn,
+.create-room-dialog .lobby-input { margin-top: 6px; margin-bottom: 6px; }
+.create-room-dialog .lobby-back { margin-top: 6px; }
 .lobby-dialog h2, .settlement-panel h3, .showdown-panel h3, .numpad-panel h4, .dihu-dialog h3 { color: #edce87; }
 .lobby-input { border: 1px solid rgba(226,190,121,.22); background: rgba(1,11,8,.42); border-radius: 12px; color: #fff3d6; }
 .lobby-input:focus { border-color: #d9b36c; box-shadow: 0 0 0 3px rgba(217,179,108,.11); }
 .lobby-btn { border-radius: 12px; box-shadow: 0 8px 20px rgba(0,0,0,.2); }
 .lobby-btn.create { background: linear-gradient(135deg, #3b8a61, #246545); }
 .lobby-btn.join { background: linear-gradient(135deg, #bf9144, #8b6127); }
-@media screen and (max-width: 520px) { .mode-dialog { width: min(88vw, 390px); padding: 24px 20px 18px; border-radius: 22px; } .mode-dialog h2 { font-size: 29px; } .mode-btn { min-height: 53px; } }
+@media screen and (max-width: 520px) {
+  .mode-dialog { width: min(88vw, 390px); padding: 24px 20px 18px; border-radius: 22px; }
+  .mode-dialog h2 { font-size: 29px; }
+  .mode-btn { min-height: 53px; }
+  .create-room-dialog { width: calc(100vw - 20px); padding: 12px; }
+  .create-room-dialog .room-rules-card { column-gap: 12px; padding: 8px 10px; }
+}
 </style>
