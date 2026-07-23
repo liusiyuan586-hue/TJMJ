@@ -70,17 +70,28 @@ export class HuCalculator {
       for (let i = 0; i < wildCount; i++) concrete.splice(concrete.indexOf(wangTile), 1);
       concrete.sort((a, b) => a - b);
 
-      let normal = { canHu: false, isPengPeng: false };
-      if (normalLength) normal = this.checkNormalHu(concrete, wildCount, concealedMelds);
+      const allConcrete = [...concrete, ...exposedTiles];
+      const suits = new Set(allConcrete.map(tile => Math.floor(tile / 10)));
+      const qingYiSeCandidate = suits.size <= 1;
+      const exposedAllTriplets = exposedGroups.every(group => group.type !== 'chi');
+
+      let normal = { canHu: false, isPengPeng: false, pairTile: null };
+      if (normalLength) {
+        normal = this.checkNormalHu(concrete, wildCount, concealedMelds, true);
+        // 特例：碰碰胡或清一色允许任意相同牌作对子，不要求 2/5/8。
+        if (!normal.canHu) {
+          const anyPair = this.checkNormalHu(concrete, wildCount, concealedMelds, false);
+          const qualifiesForPairException = anyPair.canHu
+            && (qingYiSeCandidate || (anyPair.isPengPeng && exposedAllTriplets));
+          if (qualifiesForPairException) normal = anyPair;
+        }
+      }
       const seven = exposedGroups.length === 0 && hand.length === 14
         && this.check7Pairs(concrete, wildCount);
       const legalStructure = normal.canHu || seven.canHu || jiangJiang;
       if (!legalStructure && !earthHu && !blackHeaven) continue;
 
-      const allConcrete = [...concrete, ...exposedTiles];
-      const suits = new Set(allConcrete.map(tile => Math.floor(tile / 10)));
       const qingYiSe = suits.size <= 1;
-      const exposedAllTriplets = exposedGroups.every(group => group.type !== 'chi');
       const pengPeng = normal.canHu && normal.isPengPeng && exposedAllTriplets;
 
       const types = [];
@@ -124,6 +135,7 @@ export class HuCalculator {
         isQingYiSe: qingYiSe,
         isSevenPairs: seven.canHu,
         isJiangJiang: jiangJiang,
+        pairTile: normal.pairTile ?? null,
       });
     }
 
@@ -136,9 +148,9 @@ export class HuCalculator {
     return interpretations[0];
   }
 
-  static checkNormalHu(tiles, wangCount, meldsNeeded = 4) {
+  static checkNormalHu(tiles, wangCount, meldsNeeded = 4, require258Pair = true) {
     if (tiles.length + wangCount !== 2 + meldsNeeded * 3) return { canHu: false };
-    const pairCandidates = [...new Set(tiles.filter(is258))];
+    const pairCandidates = [...new Set(require258Pair ? tiles.filter(is258) : tiles)];
     for (const tile of pairCandidates) {
       const count = tiles.filter(value => value === tile).length;
       for (const realUsed of [2, 1]) {
@@ -147,12 +159,12 @@ export class HuCalculator {
         const remaining = [...tiles];
         for (let i = 0; i < realUsed; i++) remaining.splice(remaining.indexOf(tile), 1);
         const result = this.checkSentences(remaining, wangCount - wildUsed, true, meldsNeeded);
-        if (result.canHu) return result;
+        if (result.canHu) return { ...result, pairTile: tile };
       }
     }
     if (wangCount >= 2) {
       const result = this.checkSentences([...tiles], wangCount - 2, true, meldsNeeded);
-      if (result.canHu) return result;
+      if (result.canHu) return { ...result, pairTile: null };
     }
     return { canHu: false };
   }

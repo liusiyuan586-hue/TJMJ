@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "dev": "node --watch index.js"
+    "dev": "node --watch index.js",
+    "test:npc": "node tools/npc-simulator.mjs"
   },
   "dependencies": {
     "agora-access-token": "^2.0.4",

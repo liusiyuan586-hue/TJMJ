@@ -152,6 +152,27 @@ npm run build --prefix frontend
 - 补杠、抢杠、候选牌和重复响应；
 - 自定义房间配置和流局庄家。
 
+### 四 NPC 无界面测试
+
+运行 100 局四 NPC 自动对局：
+
+```powershell
+npm run test:npc --prefix server
+```
+
+指定局数、随机种子和输出目录：
+
+```powershell
+node server/tools/npc-simulator.mjs --games 1000 --seed 20260723 --output tmp/npc-run
+```
+
+工具会生成：
+
+- `events.jsonl`：摸牌、出牌、吃、碰、杠、胡和流局的逐事件日志；
+- `summary.json`：胜率、平均回合、结束原因、出牌牌值和操作统计。
+
+相同参数和随机种子可复现相同牌局，适合回归测试 NPC 策略。
+
 ## 部署
 
 ### GitHub Pages

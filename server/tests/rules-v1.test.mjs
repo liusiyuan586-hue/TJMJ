@@ -43,6 +43,35 @@ const screenshotHand = hu(
 assert.equal(screenshotHand.canHu, true, '截图手牌应允许两张二万王补成八筒刻子');
 assert.equal(screenshotHand.wangUsedAsWild, 2);
 
+const pengPengWithOrdinaryPair = hu([
+  11, 11,
+  12, 12, 12,
+  13, 13, 13,
+  21, 21, 21,
+  31, 31, 31,
+]);
+assert.equal(pengPengWithOrdinaryPair.canHu, true, '碰碰胡允许非258的相同牌作对子');
+assert.ok(pengPengWithOrdinaryPair.types.includes('碰碰胡'));
+
+const pureSuitWithOrdinaryPair = hu([
+  11, 11,
+  11, 12, 13,
+  13, 14, 15,
+  15, 16, 17,
+  17, 18, 19,
+]);
+assert.equal(pureSuitWithOrdinaryPair.canHu, true, '清一色允许非258的相同牌作对子');
+assert.ok(pureSuitWithOrdinaryPair.types.includes('清一色'));
+
+const ordinaryHandWithInvalidPair = hu([
+  11, 11,
+  11, 12, 13,
+  21, 22, 23,
+  24, 25, 26,
+  37, 38, 39,
+]);
+assert.equal(ordinaryHandWithInvalidPair.canHu, false, '普通混色牌型仍必须使用258将对');
+
 const exposedMixedSuit = hu(
   [12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 19],
   39,
