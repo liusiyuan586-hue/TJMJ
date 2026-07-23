@@ -59,7 +59,8 @@ export class HuCalculator {
       && wangCount === 0
       && !hand.some(is258)
       && !this.hasAnySentence(hand);
-    const earthHu = fullHandLength && diTile != null && diCount >= 3;
+    const earthHu = options.allowEarthHu !== false
+      && fullHandLength && diTile != null && diCount >= 3;
     const jiangJiang = fullHandLength
       && [...hand, ...exposedTiles].every(tile => tile === wangTile || is258(tile));
 
@@ -109,6 +110,7 @@ export class HuCalculator {
       if (blackHeaven) types.push('黑天胡');
 
       const uniqueTypes = [...new Set(types)];
+      const fanBreakdown = uniqueTypes.map(name => ({ name, fan: fanTable[name] || 0 }));
       const baseFan = uniqueTypes.reduce((sum, name) => sum + (fanTable[name] || 0), 0);
       const isHardDealer = wildCount === 0;
       const hardMultiplier = isHardDealer ? 2 : 1;
@@ -121,6 +123,7 @@ export class HuCalculator {
         canHu: true,
         type: uniqueTypes.join('·') || '平胡',
         types: uniqueTypes,
+        fanBreakdown,
         score: totalFan * 3,
         baseFan: Math.max(1, baseFan),
         totalFan,

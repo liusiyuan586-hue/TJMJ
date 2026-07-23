@@ -26,6 +26,13 @@ assert.ok(jiang.types.includes('将将胡'));
 const earth = hu([11, 11, 11, 13, 14, 16, 17, 19, 21, 23, 24, 26, 27, 29], 39, 11);
 assert.equal(earth.canHu, true, '三张真实地牌可以直接地胡');
 assert.equal(earth.canDrag, true);
+const discardedThirdEarth = hu(
+  [11, 11, 11, 13, 14, 16, 17, 19, 21, 23, 24, 26, 27, 29],
+  39,
+  11,
+  { allowEarthHu: false },
+);
+assert.equal(discardedThirdEarth.canHu, false, '他人打出的第三张地不能触发即时地胡抓炮');
 
 const wangOriginal = hu([12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 19, 31, 31, 31], 19);
 assert.equal(wangOriginal.wangUsedAsWild, 0, '王应能全部作为原牌解释');

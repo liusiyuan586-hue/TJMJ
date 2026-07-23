@@ -314,12 +314,21 @@
             <h3>{{ roundOutcomeText || `🏆 本局结果 — ${gameState.players[lastWinnerIdx]?.name || ''} 胡牌！` }}</h3>
             <div class="settlement-reference" v-if="settlementReference">
               <span>牌型：{{ settlementReference.huType }}</span>
-              <span>基础 {{ settlementReference.baseFan }} 番</span>
-              <span>扎鸟：{{ settlementReference.zhaNiao?.length ? settlementReference.zhaNiao.map(item => item.type).join('、') : '未启用' }}</span>
+              <span>牌型番数：{{ formatFanBreakdown(settlementReference) }}</span>
+              <span>基础合计：{{ settlementReference.baseFan }} 番</span>
               <span>硬庄：×{{ settlementReference.hardMultiplier || 1 }}</span>
               <span>杠倍：×{{ settlementReference.gangMultiplier }}</span>
               <strong>参考：{{ settlementReference.referenceFan }} 番</strong>
-              <small>仅供参考，请点击玩家分数手动转分</small>
+              <div class="settlement-birds" v-if="settlementReference.zhaNiao?.length">
+                <span class="settlement-bird" v-for="(bird, birdIndex) in settlementReference.zhaNiao" :key="`bird-${birdIndex}`">
+                  <span class="bird-tile">
+                    <img :src="getImg('3d/lay_1.png')" class="showdown-tile-bg" />
+                    <img :src="getImg(`tiles/${bird.tile}.png`)" class="showdown-tile-face" />
+                  </span>
+                  <small>{{ bird.type }}{{ formatBirdHits(bird) }}</small>
+                </span>
+              </div>
+              <small v-else>扎鸟：未启用</small>
             </div>
             <div class="showdown-row" v-for="(p, idx) in gameState.players" :key="idx" :class="{ 'winner-row': idx === lastWinnerIdx }">
               <span class="showdown-name" :class="{ 'winner-name': idx === lastWinnerIdx }">{{ p.name }}</span>
@@ -938,6 +947,34 @@ const roundOutcomeText = ref('');
 const settlementReference = ref(null);
 const roundScoreChanges = ref([0, 0, 0, 0]);
 let roundStartScores = [0, 0, 0, 0];
+const DEFAULT_PATTERN_FANS = Object.freeze({
+  '平胡': 1,
+  '碰碰胡': 2,
+  '清一色': 2,
+  '七小对': 2,
+  '豪华七小对': 3,
+  '将将胡': 2,
+  '起手胡': 2,
+  '天胡': 3,
+  '天天胡': 5,
+  '地胡': 2,
+  '黑天胡': 2,
+});
+const formatFanBreakdown = reference => {
+  const breakdown = reference?.fanBreakdown?.length
+    ? reference.fanBreakdown
+    : (reference?.types || String(reference?.huType || '平胡').split('·'))
+      .map(name => ({ name, fan: DEFAULT_PATTERN_FANS[name] || 0 }));
+  return breakdown.map(item => `${item.name} ${item.fan}番`).join(' + ');
+};
+const formatBirdHits = bird => {
+  const hitPlayers = bird?.hitPlayers || (bird?.pos === 'all'
+    ? [0, 1, 2, 3].filter(index => index !== lastWinnerIdx.value)
+    : bird?.pos == null ? [] : [bird.pos]);
+  return hitPlayers.length
+    ? `（${hitPlayers.map(index => gameState.players[index]?.name || `玩家${index + 1}`).join('、')}×2）`
+    : '（未中）';
+};
 
 // 生成吃牌按钮标签（如 "23"、"35"、"56"）
 const getChiLabel = (combo) => {
@@ -2164,7 +2201,7 @@ const handleTileDiscarded = (sourceIndex, targetTile) => {
     let p = (sourceIndex + i) % 4;
     let hand = (p === 0) ? gameState.handTiles : gameState.npcHands[p];
 
-    const huCheck = checkSinglePlayerHu(p, [...hand, targetTile]);
+    const huCheck = checkSinglePlayerHu(p, [...hand, targetTile], { allowEarthHu: false });
 	    // 有癞子不能抓炮，只有 canCatchCannon 的玩家才能拦截别人打出的牌
     const locked = !!singleGangLocks[p];
 	    if (huCheck.canHu && (huCheck.canCatchCannon || locked || gameState.npcFirstTurnTing[p])) intercepts.hu.push(p);
@@ -2226,7 +2263,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
   setTimeout(() => {
     let hand = gameState.npcHands[npcIndex];
     if (actionType === 'hu') {
-       const scoreRes = checkSinglePlayerHu(npcIndex, [...hand, targetTile]);
+       const scoreRes = checkSinglePlayerHu(npcIndex, [...hand, targetTile], { allowEarthHu: false });
        speak('hu');
        finalizeHu(npcIndex, scoreRes, false, discarderIndex >= 0 ? discarderIndex : npcIndex, targetTile);
     } else if (actionType === 'gang') {
@@ -2324,7 +2361,7 @@ const checkRobGang = (gangPlayerIndex, gangTile) => {
   for (let i = 1; i <= 3; i++) {
     const p = (gangPlayerIndex + i) % 4;
     const hand = (p === 0) ? gameState.handTiles : gameState.npcHands[p];
-    const huCheck = checkSinglePlayerHu(p, [...hand, gangTile]);
+    const huCheck = checkSinglePlayerHu(p, [...hand, gangTile], { allowEarthHu: false });
     // 抢杠无视王限制（canCatchCannon 不适用）
     if (huCheck.canHu) robbers.push({ player: p, type: huCheck.type, score: huCheck.score });
   }
@@ -2439,7 +2476,11 @@ const zhaNiao = (winnerIndex) => {
 // 执行玩家胡牌结算
 const executePlayerHu = (handToCheck, isSelfDraw, discarderIndex = -1) => {
   const isFirst = gameState.deckRemaining >= 54;
-  const result = checkSinglePlayerHu(0, handToCheck, { isFirstTurn: isFirst, isDealer: gameState.dealerIndex === 0 });
+  const result = checkSinglePlayerHu(0, handToCheck, {
+    isFirstTurn: isFirst,
+    isDealer: gameState.dealerIndex === 0,
+    allowEarthHu: isSelfDraw,
+  });
 
   if (!result.canHu || (!isSelfDraw && !result.canCatchCannon)) {
     handleZhaHu(0);
@@ -2521,6 +2562,18 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
       gameState.players[index].score -= pay;
     });
   }
+  settlementReference.value = {
+    huType: huResult.type || '平胡',
+    types: huResult.types || ['平胡'],
+    fanBreakdown: huResult.fanBreakdown || [],
+    baseFan: Math.max(1, huResult.baseFan || 1),
+    hardMultiplier: huResult.hardMultiplier || 1,
+    gangMultiplier: 1,
+    referenceFan: Math.max(1, huResult.baseFan || 1) * (huResult.hardMultiplier || 1),
+    zhaNiao: niaoInfo?.niaoTile != null
+      ? [{ tile: niaoInfo.niaoTile, type: niaoInfo.type, pos: niaoInfo.pos }]
+      : [],
+  };
 
   // 记录赢家+赢牌，直接亮牌
   lastWinnerIdx.value = playerIndex;
@@ -2750,6 +2803,12 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .settlement-reference { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 10px; margin: 8px 0 12px; padding: 8px 10px; background: rgba(226,190,121,.08); border: 1px solid rgba(226,190,121,.24); border-radius: 10px; color: #c9d5ce; font-size: 11px; }
 .settlement-reference strong { color: #edce87; }
 .settlement-reference small { flex-basis: 100%; color: #82958b; }
+.settlement-birds { flex-basis: 100%; display: flex; justify-content: center; gap: 10px; margin-top: 4px; }
+.settlement-bird { display: flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 7px; background: rgba(0,0,0,.16); }
+.settlement-bird small { flex-basis: auto; color: #d8c58f; white-space: nowrap; }
+.bird-tile { position: relative; display: inline-block; width: 25px; height: 36px; }
+.bird-tile .showdown-tile-bg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bird-tile .showdown-tile-face { position: absolute; z-index: 2; top: 3px; left: 50%; width: 20px; height: 27px; transform: translateX(-50%); }
 .score-pay-btn { min-width: 76px; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; border: 1px solid rgba(255,255,255,.12); border-radius: 7px; background: rgba(0,0,0,.22); padding: 4px 7px; cursor: pointer; }
 .score-pay-btn strong { font-size: 12px; line-height: 1.2; }
 .score-pay-btn small { color: #9aada3; font-size: 9px; line-height: 1.2; }
