@@ -61,9 +61,6 @@ export class HuCalculator {
       && !this.hasAnySentence(hand);
     const earthHu = options.allowEarthHu !== false
       && fullHandLength && diTile != null && diCount >= 3;
-    const jiangJiang = fullHandLength
-      && [...hand, ...exposedTiles].every(tile => tile === wangTile || is258(tile));
-
     const interpretations = [];
     // 每张王都可按原牌或万能牌使用；相同王只需枚举“作万能牌的数量”。
     for (let wildCount = 0; wildCount <= wangCount; wildCount++) {
@@ -75,17 +72,19 @@ export class HuCalculator {
       const suits = new Set(allConcrete.map(tile => Math.floor(tile / 10)));
       const qingYiSeCandidate = suits.size <= 1;
       const exposedAllTriplets = exposedGroups.every(group => group.type !== 'chi');
+      // 王只有在本解释中确实作为万能牌移除后，才能替代 2/5/8 构成将将胡。
+      const jiangJiang = fullHandLength && allConcrete.every(is258);
 
       let normal = { canHu: false, isPengPeng: false, pairTile: null };
       if (normalLength) {
         normal = this.checkNormalHu(concrete, wildCount, concealedMelds, true);
         // 特例：碰碰胡或清一色允许任意相同牌作对子，不要求 2/5/8。
-        if (!normal.canHu) {
-          const anyPair = this.checkNormalHu(concrete, wildCount, concealedMelds, false);
-          const qualifiesForPairException = anyPair.canHu
-            && (qingYiSeCandidate || (anyPair.isPengPeng && exposedAllTriplets));
-          if (qualifiesForPairException) normal = anyPair;
-        }
+        // 即使258拆法已经能胡，也必须继续搜索任意对子拆法；后者可能同时成立碰碰胡。
+        const anyPair = this.checkNormalHu(concrete, wildCount, concealedMelds, false);
+        const qualifiesForPairException = anyPair.canHu
+          && (qingYiSeCandidate || (anyPair.isPengPeng && exposedAllTriplets));
+        if (qualifiesForPairException
+          && (!normal.canHu || (anyPair.isPengPeng && !normal.isPengPeng))) normal = anyPair;
       }
       const seven = exposedGroups.length === 0 && hand.length === 14
         && this.check7Pairs(concrete, wildCount);
@@ -153,6 +152,7 @@ export class HuCalculator {
 
   static checkNormalHu(tiles, wangCount, meldsNeeded = 4, require258Pair = true) {
     if (tiles.length + wangCount !== 2 + meldsNeeded * 3) return { canHu: false };
+    let best = null;
     const pairCandidates = [...new Set(require258Pair ? tiles.filter(is258) : tiles)];
     for (const tile of pairCandidates) {
       const count = tiles.filter(value => value === tile).length;
@@ -162,14 +162,20 @@ export class HuCalculator {
         const remaining = [...tiles];
         for (let i = 0; i < realUsed; i++) remaining.splice(remaining.indexOf(tile), 1);
         const result = this.checkSentences(remaining, wangCount - wildUsed, true, meldsNeeded);
-        if (result.canHu) return { ...result, pairTile: tile };
+        if (result.canHu) {
+          const candidate = { ...result, pairTile: tile };
+          if (!best || (candidate.isPengPeng && !best.isPengPeng)) best = candidate;
+        }
       }
     }
     if (wangCount >= 2) {
       const result = this.checkSentences([...tiles], wangCount - 2, true, meldsNeeded);
-      if (result.canHu) return { ...result, pairTile: null };
+      if (result.canHu) {
+        const candidate = { ...result, pairTile: null };
+        if (!best || (candidate.isPengPeng && !best.isPengPeng)) best = candidate;
+      }
     }
-    return { canHu: false };
+    return best || { canHu: false };
   }
 
   static checkSentences(tiles, wangCount, isPengPeng = true, meldsNeeded = null, memo = new Map()) {

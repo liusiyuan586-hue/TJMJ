@@ -1,227 +1,312 @@
-// frontend/src/ai/NpcStrategy.js
-// NPC AI 出牌与决策策略
-
 import { HuCalculator } from '../core/HuCalculator.js';
 import { is258 } from '../core/constants.js';
 
+const ALL_TILES = [1, 2, 3].flatMap(suit =>
+  Array.from({ length: 9 }, (_, index) => suit * 10 + index + 1)
+);
+
+const tileSuit = tile => Math.floor(tile / 10);
+const tileRank = tile => tile % 10;
+
+/**
+ * 桃江麻将普通难度 NPC。
+ * 以规则合法性为前提，综合听牌、有效进张、牌型潜力、王价值和防守风险。
+ */
 export class NpcStrategy {
-  /**
-   * @param {Array} handTiles - NPC当前手牌
-   * @param {Number} wangTile - 王牌(癞子)
-   * @param {Array} exposed - NPC的副露(吃碰杠)
-   * @param {Array} discards - 弃牌池
-   * @param {Number} deckRemaining - 剩余牌数
-   */
-  constructor(handTiles, wangTile, exposed = [], discards = [], deckRemaining = 108) {
+  constructor(handTiles, wangTile, exposed = [], discards = [], deckRemaining = 108, options = {}) {
     this.hand = [...handTiles];
     this.wangTile = wangTile;
-    this.exposed = exposed;
-    this.discards = discards;
+    this.exposed = exposed || [];
+    this.discards = (discards || []).map(item => typeof item === 'object' ? item.value ?? item.tile : item);
     this.deckRemaining = deckRemaining;
+    this.difficulty = ['easy', 'normal', 'hard', 'expert'].includes(options.difficulty)
+      ? options.difficulty
+      : 'normal';
+    this.random = typeof options.random === 'function' ? options.random : Math.random;
+    this.visibleCounts = this.buildVisibleCounts();
+    this.targetPattern = this.chooseTargetPattern(this.hand, this.exposed);
   }
 
-  /**
-   * 选择要打出的牌
-   * @returns {Number} 要打出的牌值
-   */
+  huOptions(extraGroups = this.exposed) {
+    return { exposedGroups: extraGroups || [] };
+  }
+
+  buildVisibleCounts() {
+    const counts = new Map();
+    const add = tile => {
+      if (Number.isInteger(tile)) counts.set(tile, (counts.get(tile) || 0) + 1);
+    };
+    this.hand.forEach(add);
+    this.discards.forEach(add);
+    this.exposed.flatMap(group => group.tiles || []).forEach(add);
+    return counts;
+  }
+
   chooseDiscard() {
-    const hand = this.hand;
-    if (hand.length === 0) return null;
-
-    // 1. 检查是否已听牌（每张牌都试去掉，看剩下的是否听牌）
-    const tingResult = this.findBestDiscardToTing();
-    if (tingResult !== null) {
-      // 已听牌或差一张听牌，打出最不影响听牌的牌
-      return tingResult;
+    if (!this.hand.length) return null;
+    const unique = [...new Set(this.hand)];
+    const candidates = unique.map(tile => ({
+      tile,
+      score: this.difficulty === 'easy' ? this.evaluateEasyDiscard(tile) : this.evaluateDiscard(tile),
+    }));
+    candidates.sort((a, b) =>
+      b.score - a.score
+      || this.defenseRisk(a.tile) - this.defenseRisk(b.tile)
+      || a.tile - b.tile
+    );
+    if (this.difficulty === 'easy' && candidates.length > 1 && this.random() < 0.3) {
+      const top = candidates.slice(0, Math.min(3, candidates.length));
+      return top[Math.floor(this.random() * top.length)]?.tile ?? candidates[0]?.tile ?? null;
     }
-
-    // 2. 未听牌，按优先级选择要打的牌
-    return this.chooseWorstTile();
+    return candidates[0]?.tile ?? null;
   }
 
-  /**
-   * 找出去掉后最接近听牌的牌
-   */
-  findBestDiscardToTing() {
-    const hand = this.hand;
-    // 如果手牌数不是 3n+2，无法判断（正常是14/11/8/5/2张时，打一张变13/10/7/4/1）
-    if (hand.length % 3 !== 2) return null;
-
-    // 先检查是否有听牌选项
-    let tingCandidates = [];
-    for (let i = 0; i < hand.length; i++) {
-      const remaining = [...hand];
-      remaining.splice(i, 1);
-      // 检查去掉第i张后是否听牌
-      if (this.isHandTing(remaining)) {
-        tingCandidates.push(hand[i]);
-      }
-    }
-
-    if (tingCandidates.length > 0) {
-      // 已听牌：优先打孤张（避免破坏听牌结构）
-      // 选分值最低的（最不重要的）
-      return this.pickWorst(tingCandidates);
-    }
-
-    return null; // 未听牌，返回 null 让 chooseWorstTile 处理
+  evaluateEasyDiscard(tile) {
+    const remaining = [...this.hand];
+    remaining.splice(remaining.indexOf(tile), 1);
+    const wangLoss = tile === this.wangTile && remaining.some(value => value !== this.wangTile) ? 100 : 0;
+    return this.structureScore(remaining) * 10 - wangLoss;
   }
 
-  /**
-   * 检查给定的手牌是否听牌
-   */
-  isHandTing(hand) {
-    const suits = [1, 2, 3];
-    for (let suit of suits) {
-      for (let num = 1; num <= 9; num++) {
-        const testHand = [...hand, suit * 10 + num];
-        if (HuCalculator.checkHu(testHand, this.wangTile, null, false).canHu) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  /**
-   * 未听牌时，选择最差的牌打出
-   */
-  chooseWorstTile() {
-    const hand = this.hand;
-    // 给每张牌打分（越低越该打）
-    const scores = hand.map((tile, index) => {
-      return { tile, index, score: this.evaluateTile(tile, hand) };
-    });
-
-    // 按分数升序排列（最低分最先打）
-    scores.sort((a, b) => a.score - b.score);
-    return scores[0].tile;
-  }
-
-  /**
-   * 评估一张牌的重要性（分数越高越重要，越不能打）
-   */
-  evaluateTile(tile, hand) {
-    let score = 0;
-
-    // 王牌(癞子)价值最高
-    if (tile === this.wangTile) return 100;
-
-    const digit = tile % 10;
-    const suit = Math.floor(tile / 10);
-    const count = hand.filter(t => t === tile).length;
-
-    // 258可以作将，价值高
-    if (is258(tile)) score += 15;
-
-    // 对子：有2张相同，可能碰
-    if (count >= 2) score += 20;
-    // 三张：接近杠/刻子
-    if (count >= 3) score += 30;
-
-    // 搭子（有相邻牌）：价值较高
-    const hasMinus1 = hand.some(t => t === tile - 1 && Math.floor(t / 10) === suit);
-    const hasMinus2 = hand.some(t => t === tile - 2 && Math.floor(t / 10) === suit);
-    const hasPlus1 = hand.some(t => t === tile + 1 && Math.floor(t / 10) === suit);
-    const hasPlus2 = hand.some(t => t === tile + 2 && Math.floor(t / 10) === suit);
-
-    if (hasMinus1 && hasPlus1) score += 25; // 中间牌（如4在3和5之间）
-    if (hasMinus1 || hasPlus1) score += 15; // 有相邻牌
-    if (hasMinus2 && hasMinus1) score += 15; // 边搭（如12等3）
-    if (hasPlus1 && hasPlus2) score += 15;
-
-    // 边张(1/9)价值稍低，中张(3-7)价值稍高
-    if (digit >= 3 && digit <= 7) score += 5;
-
-    // 孤张（无相邻、无双张、非258）几乎0分
-    if (count === 1 && !is258(tile) && !hasMinus1 && !hasPlus1 && !hasMinus2 && !hasPlus2) {
-      score += 1;
-    }
-
+  evaluateDiscard(tile) {
+    const remaining = [...this.hand];
+    remaining.splice(remaining.indexOf(tile), 1);
+    const winningTiles = this.getWinningTiles(remaining);
+    const ukeire = winningTiles.reduce(
+      (sum, value) => sum + Math.max(0, 4 - (this.visibleCounts.get(value) || 0)),
+      0,
+    );
+    const structure = this.structureScore(remaining);
+    const pattern = this.patternPotential(remaining, this.targetPattern);
+    const distance = this.distanceScore(remaining);
+    const wangLoss = tile === this.wangTile ? 70 : 0;
+    const riskWeight = this.shouldDefend()
+      ? (this.difficulty === 'expert' ? 42 : this.difficulty === 'hard' ? 36 : 30)
+      : (this.difficulty === 'expert' ? 20 : this.difficulty === 'hard' ? 16 : 12);
+    const risk = this.defenseRisk(tile);
+    let score = (
+      (winningTiles.length ? 1000 : 0)
+      + distance * 100
+      + ukeire * 8
+      + pattern * 15
+      + structure * 12
+      - wangLoss
+      - risk * riskWeight
+    );
+    if (this.difficulty === 'hard') score += this.expectedNextDrawScore(remaining, 8) * 0.18;
+    if (this.difficulty === 'expert') score += this.monteCarloScore(remaining, 500) * 0.2;
     return score;
   }
 
-  /**
-   * 从候选中挑出最不重要的
-   */
-  pickWorst(candidates) {
-    const hand = this.hand;
-    let worst = candidates[0];
-    let worstScore = Infinity;
-    for (let tile of candidates) {
-      const s = this.evaluateTile(tile, hand);
-      if (s < worstScore) {
-        worstScore = s;
-        worst = tile;
-      }
+  quickStateScore(hand) {
+    return this.distanceScore(hand) * 10
+      + this.structureScore(hand) * 2
+      + this.patternPotential(hand, this.targetPattern) * 3;
+  }
+
+  remainingTilePool() {
+    return ALL_TILES.flatMap(tile =>
+      Array.from({ length: Math.max(0, 4 - (this.visibleCounts.get(tile) || 0)) }, () => tile)
+    );
+  }
+
+  bestQuickDiscardScore(hand) {
+    return Math.max(...[...new Set(hand)].map(tile => {
+      const next = [...hand];
+      next.splice(next.indexOf(tile), 1);
+      return this.quickStateScore(next);
+    }));
+  }
+
+  expectedNextDrawScore(hand, maxTileTypes = 8) {
+    const candidates = ALL_TILES
+      .map(tile => ({ tile, count: Math.max(0, 4 - (this.visibleCounts.get(tile) || 0)) }))
+      .filter(item => item.count > 0)
+      .map(item => ({ ...item, score: this.bestQuickDiscardScore([...hand, item.tile]) }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, maxTileTypes);
+    const total = candidates.reduce((sum, item) => sum + item.count, 0);
+    return total
+      ? candidates.reduce((sum, item) => sum + item.score * item.count, 0) / total
+      : 0;
+  }
+
+  monteCarloScore(hand, samples = 500) {
+    const pool = this.remainingTilePool();
+    if (!pool.length) return 0;
+    let total = 0;
+    for (let index = 0; index < samples; index++) {
+      const drawn = pool[Math.floor(this.random() * pool.length)];
+      total += this.bestQuickDiscardScore([...hand, drawn]);
     }
-    return worst;
+    return total / samples;
+  }
+
+  getWinningTiles(hand, exposed = this.exposed) {
+    return HuCalculator.getWinningTiles(hand, this.wangTile, null, {
+      exposedGroups: exposed || [],
+    });
+  }
+
+  isHandTing(hand, exposed = this.exposed) {
+    return this.getWinningTiles(hand, exposed).length > 0;
   }
 
   /**
-   * 决策：从多个吃法中选择最优的
-   * @param {Array} combinations - 可选吃法组合
-   * @param {Number} targetTile - 上家打出的牌
-   * @returns {Array|null} 选中的组合，或 null 表示不chi
+   * 启发式距离分：完成刻/顺、对子、搭子越多，距离听牌越近。
+   * 精确的 0 向听由 getWinningTiles 判定。
    */
+  distanceScore(hand) {
+    const counts = new Map();
+    hand.forEach(tile => counts.set(tile, (counts.get(tile) || 0) + 1));
+    let melds = this.exposed.length;
+    let pairs = 0;
+    let links = 0;
+    counts.forEach(count => {
+      melds += Math.floor(count / 3);
+      if (count % 3 >= 2) pairs++;
+    });
+    for (const tile of counts.keys()) {
+      const suit = tileSuit(tile);
+      if (counts.has(tile + 1) && tileSuit(tile + 1) === suit) links++;
+      if (counts.has(tile + 2) && tileSuit(tile + 2) === suit) links += 0.6;
+    }
+    return melds * 2.2 + Math.min(1, pairs) * 1.4 + Math.min(4 - melds, links) * 0.8;
+  }
+
+  structureScore(hand) {
+    const counts = new Map();
+    hand.forEach(tile => counts.set(tile, (counts.get(tile) || 0) + 1));
+    let score = 0;
+    for (const [tile, count] of counts) {
+      if (tile === this.wangTile) { score += 4; continue; }
+      if (count >= 3) score += 3.2;
+      else if (count === 2) score += is258(tile) ? 2.8 : 1.8;
+      const suit = tileSuit(tile);
+      const left = counts.has(tile - 1) && tileSuit(tile - 1) === suit;
+      const right = counts.has(tile + 1) && tileSuit(tile + 1) === suit;
+      if (left && right) score += 1.6;
+      else if (left || right) score += 1;
+      else if ((counts.has(tile - 2) && tileSuit(tile - 2) === suit)
+        || (counts.has(tile + 2) && tileSuit(tile + 2) === suit)) score += 0.5;
+    }
+    return score;
+  }
+
+  chooseTargetPattern(hand, exposed) {
+    const counts = new Map();
+    [...hand, ...exposed.flatMap(group => group.tiles || [])]
+      .forEach(tile => counts.set(tile, (counts.get(tile) || 0) + 1));
+    const pairCount = [...counts.values()].filter(count => count >= 2).length;
+    const tripletCount = [...counts.values()].filter(count => count >= 3).length
+      + exposed.filter(group => group.type !== 'chi').length;
+    const jiangCount = hand.filter(tile => tile === this.wangTile || is258(tile)).length;
+    const suitCounts = [1, 2, 3].map(suit =>
+      [...hand, ...exposed.flatMap(group => group.tiles || [])].filter(tile => tileSuit(tile) === suit).length
+    );
+    const bestSuit = suitCounts.indexOf(Math.max(...suitCounts)) + 1;
+    if (!exposed.length && pairCount >= 5) return { name: '七小对' };
+    if (jiangCount >= Math.max(8, hand.length - 3)) return { name: '将将胡' };
+    const totalKnown = hand.length + exposed.flatMap(group => group.tiles || []).length;
+    if (Math.max(...suitCounts) >= Math.max(8, Math.ceil(totalKnown * 0.7))
+      && exposed.every(group => (group.tiles || []).every(tile => tileSuit(tile) === bestSuit))) {
+      return { name: '清一色', suit: bestSuit };
+    }
+    if (pairCount >= 4 || pairCount + tripletCount >= 5) return { name: '碰碰胡' };
+    return { name: '平胡' };
+  }
+
+  patternPotential(hand, target = this.targetPattern) {
+    if (target.name === '清一色') {
+      return hand.filter(tile => tile === this.wangTile || tileSuit(tile) === target.suit).length
+        - hand.filter(tile => tile !== this.wangTile && tileSuit(tile) !== target.suit).length * 2;
+    }
+    if (target.name === '将将胡') {
+      return hand.filter(tile => tile === this.wangTile || is258(tile)).length
+        - hand.filter(tile => tile !== this.wangTile && !is258(tile)).length * 2;
+    }
+    const counts = new Map();
+    hand.forEach(tile => counts.set(tile, (counts.get(tile) || 0) + 1));
+    if (target.name === '七小对') {
+      return [...counts.values()].reduce((sum, count) => sum + Math.floor(count / 2) * 2, 0);
+    }
+    if (target.name === '碰碰胡') {
+      return [...counts.values()].reduce((sum, count) => sum + (count >= 3 ? 3 : count === 2 ? 1.8 : 0), 0);
+    }
+    return this.structureScore(hand);
+  }
+
+  defenseRisk(tile) {
+    const shown = this.discards.filter(value => value === tile).length;
+    if (shown >= 3) return 0;
+    let risk = shown > 0 ? -1.2 : 1.5;
+    const rank = tileRank(tile);
+    if (rank >= 4 && rank <= 6) risk += 1;
+    if (is258(tile)) risk += 0.8;
+    if (this.deckRemaining < 36) risk += 1;
+    return Math.max(0, risk);
+  }
+
+  shouldDefend() {
+    return this.deckRemaining < 28 || this.exposed.some(group => group?.opponentTing);
+  }
+
+  actionStateScore(hand, exposed) {
+    const winning = this.getWinningTiles(hand, exposed);
+    return (winning.length ? 1000 + winning.length * 20 : 0)
+      + this.distanceScore(hand) * 100
+      + this.structureScore(hand) * 12
+      + this.patternPotential(hand, this.chooseTargetPattern(hand, exposed)) * 15;
+  }
+
+  bestPostClaimScore(hand, exposed) {
+    if (hand.length % 3 !== 2) return this.actionStateScore(hand, exposed);
+    return Math.max(...[...new Set(hand)].map(tile => {
+      const remaining = [...hand];
+      remaining.splice(remaining.indexOf(tile), 1);
+      return this.actionStateScore(remaining, exposed);
+    }));
+  }
+
   shouldChi(combinations, targetTile) {
-    if (!combinations || combinations.length === 0) return null;
-
-    // 评估每个吃法：模拟吃牌后检查是否听牌或接近听牌
-    let bestCombo = null;
-    let bestScore = -1;
-
-    for (let combo of combinations) {
-      const simulatedHand = [...this.hand];
-      // 从手牌中移除combo中的两张牌
-      for (let t of combo) {
-        const idx = simulatedHand.indexOf(t);
-        if (idx !== -1) simulatedHand.splice(idx, 1);
-      }
-      // chi后手牌减少2张（因为combo是手里的2张），加上副露
-
-      // 检查剩余手牌是否听牌
-      if (this.isHandTing(simulatedHand)) {
-        return combo; // 吃后听牌，直接选
-      }
-
-      // 算分：接近听牌的程度（手牌越少越好）
-      const score = 30 - simulatedHand.length; // 牌越少越接近
-      if (score > bestScore) {
-        bestScore = score;
-        bestCombo = combo;
-      }
+    if (!combinations?.length || this.targetPattern.name === '七小对'
+      || this.targetPattern.name === '碰碰胡' || this.targetPattern.name === '将将胡') return null;
+    const before = this.actionStateScore(this.hand, this.exposed);
+    let best = null;
+    for (const combo of combinations) {
+      const hand = [...this.hand];
+      combo.forEach(tile => hand.splice(hand.indexOf(tile), 1));
+      const group = { type: 'chi', tiles: [...combo, targetTile].sort((a, b) => a - b) };
+      const exposed = [...this.exposed, group];
+      const score = this.bestPostClaimScore(hand, exposed)
+        + (this.targetPattern.name === '清一色' && tileSuit(targetTile) === this.targetPattern.suit ? 45 : 0)
+        - 18;
+      if (!best || score > best.score) best = { combo, score };
     }
-
-    return bestCombo || combinations[0]; // 默认选第一个
+    if (this.difficulty === 'easy') return this.random() < 0.5
+      ? combinations[Math.floor(this.random() * combinations.length)]
+      : null;
+    const threshold = this.difficulty === 'expert' ? 2 : this.difficulty === 'hard' ? 5 : 8;
+    return best && best.score > before + threshold ? best.combo : null;
   }
 
-  /**
-   * 决策：是否碰牌
-   */
   shouldPeng(targetTile) {
-    // 模拟碰牌后的手牌
-    const simulatedHand = [...this.hand];
-    for (let i = 0; i < 2; i++) {
-      const idx = simulatedHand.indexOf(targetTile);
-      if (idx !== -1) simulatedHand.splice(idx, 1);
-    }
-
-    // 碰后听牌 → 一定碰
-    if (this.isHandTing(simulatedHand)) return true;
-
-    // 碰后手牌接近听牌（≤4张） → 碰
-    if (simulatedHand.length <= 4) return true;
-
-    // 否则不碰（保持手牌灵活性）
-    return simulatedHand.length <= 7;
+    if (this.targetPattern.name === '七小对') return false;
+    const hand = [...this.hand];
+    for (let index = 0; index < 2; index++) hand.splice(hand.indexOf(targetTile), 1);
+    const exposed = [...this.exposed, { type: 'peng', tiles: [targetTile, targetTile, targetTile] }];
+    if (this.isHandTing(hand, exposed)) return true;
+    const before = this.actionStateScore(this.hand, this.exposed);
+    const after = this.bestPostClaimScore(hand, exposed);
+    const patternBonus = this.targetPattern.name === '碰碰胡' ? 55
+      : this.targetPattern.name === '清一色' && tileSuit(targetTile) === this.targetPattern.suit ? 35 : 0;
+    if (this.difficulty === 'easy') return this.random() < 0.6;
+    const threshold = this.difficulty === 'expert' ? 5 : this.difficulty === 'hard' ? 8 : 12;
+    return after + patternBonus > before + threshold;
   }
 
-  /**
-   * 决策：是否杠牌（仅在被询问明杠时）
-   * 注意：此时 canMingGang 已经通过了听牌检查，所以直接返回 true
-   */
-  shouldGang(targetTile) {
+  shouldGang() {
+    // 合法性层已保证开杠后仍听牌；普通难度选择合法杠。
     return true;
   }
 }

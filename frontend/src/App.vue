@@ -53,11 +53,25 @@
             <div class="brand-kicker">TAOJIANG · MAHJONG</div>
             <h2>桃江麻将</h2>
             <p class="mode-subtitle">一方牌桌，四方好友</p>
-            <div class="mode-actions">
-              <button class="mode-btn primary" @click="enterGame('single')"><span class="mode-icon">单</span><span class="mode-copy"><strong>单机模式</strong><small>随时开局 · 练习牌技</small></span><span class="mode-arrow">›</span></button>
+            <div class="mode-actions" v-if="!showDifficultySelect">
+              <button class="mode-btn primary" @click="showDifficultySelect = true"><span class="mode-icon">单</span><span class="mode-copy"><strong>单机模式</strong><small>选择难度 · 挑战 NPC</small></span><span class="mode-arrow">›</span></button>
               <button class="mode-btn" @click="enterGame('multi')"><span class="mode-icon">联</span><span class="mode-copy"><strong>联机模式</strong><small>创建房间 · 好友同乐</small></span><span class="mode-arrow">›</span></button>
               <button class="mode-btn" @click="enterGame('spectate')"><span class="mode-icon">观</span><span class="mode-copy"><strong>观战模式</strong><small>输入房号 · 沉浸观局</small></span><span class="mode-arrow">›</span></button>
               <button class="mode-btn test-mode-btn" @click="enterGame('test')" disabled title="其他玩法暂未开放"><span class="mode-icon">新</span><span class="mode-copy"><strong>其他玩法</strong><small>更多玩法敬请期待</small></span><span class="mode-status">筹备中</span></button>
+            </div>
+            <div class="difficulty-select" v-else>
+              <div class="difficulty-title">选择 NPC 难度</div>
+              <button
+                v-for="option in difficultyOptions"
+                :key="option.value"
+                class="difficulty-btn"
+                :class="{ selected: singleDifficulty === option.value }"
+                @click="startSingleGame(option.value)"
+              >
+                <span><strong>{{ option.label }}</strong><small>{{ option.description }}</small></span>
+                <span class="mode-arrow">›</span>
+              </button>
+              <button class="difficulty-back" @click="showDifficultySelect = false">← 返回模式选择</button>
             </div>
             <div class="info-links">
               <a class="info-link" :href="`${BASE}docs/TJMJ_CN.pdf`" target="_blank">技术文档</a>
@@ -316,7 +330,7 @@
               <span>牌型：{{ settlementReference.huType }}</span>
               <span>牌型番数：{{ formatFanBreakdown(settlementReference) }}</span>
               <span>基础合计：{{ settlementReference.baseFan }} 番</span>
-              <span>硬庄：×{{ settlementReference.hardMultiplier || 1 }}</span>
+              <span>{{ (settlementReference.hardMultiplier || 1) === 2 ? '硬庄：×2' : '软庄：×1' }}</span>
               <span>杠倍：×{{ settlementReference.gangMultiplier }}</span>
               <strong>参考：{{ settlementReference.referenceFan }} 番</strong>
               <div class="settlement-birds" v-if="settlementReference.zhaNiao?.length">
@@ -441,6 +455,7 @@ import { calculateWang } from './core/constants.js';
 import { HuCalculator } from './core/HuCalculator.js';
 import { RuleChecker } from './core/RuleChecker.js';
 import { NpcStrategy } from './ai/NpcStrategy.js';
+import { canDiscardLockedTile } from './core/lockedDiscard.js';
 import { speak, playDong, playWin, speakTile } from './utils/speech.js';
 import { connect, send, on, off, netState, disconnect, netLatency, setReconnectEnabled } from './network/client.js';
 import AgoraRTC from 'agora-rtc-sdk-ng';
@@ -613,6 +628,25 @@ const startTurnTimer = () => {
 const gameMode = ref('single'); // 'single' | 'multi' | 'spectate'
 // 是否在主菜单（控制移动端 CSS 旋转：菜单竖屏，其余横屏）
 const isInMenu = ref(true);
+const showDifficultySelect = ref(false);
+const difficultyOptions = [
+  { value: 'easy', label: '简单', description: '只看当前手牌，带少量随机选择' },
+  { value: 'normal', label: '普通', description: '分析听牌、进张、特殊牌型与基础风险' },
+  { value: 'hard', label: '困难', description: '精确统计余牌，并进行两步期望搜索' },
+  { value: 'expert', label: '专家', description: '加入蒙特卡洛采样与更积极的攻防判断' },
+];
+const storedDifficulty = (() => {
+  try { return localStorage.getItem('tj-npc-difficulty'); } catch (_) { return null; }
+})();
+const singleDifficulty = ref(
+  difficultyOptions.some(item => item.value === storedDifficulty) ? storedDifficulty : 'normal',
+);
+const startSingleGame = (difficulty) => {
+  singleDifficulty.value = difficulty;
+  try { localStorage.setItem('tj-npc-difficulty', difficulty); } catch (_) {}
+  showDifficultySelect.value = false;
+  enterGame('single');
+};
 // 是否移动端（禁用测试模式）
 const isMobileDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 const spectateView = ref(0); // 观战视角 (0=我, 1=下家, 2=对家, 3=上家)
@@ -850,6 +884,9 @@ const actionState = reactive({
 });
 // 开杠后锁定当时的听牌集合；非空时只能摸什么打什么，且不能再吃、碰、普通杠。
 let singleGangLocks = [null, null, null, null];
+let singleForcedDiscardTiles = [null, null, null, null];
+let singleGangFlowerPlayer = -1;
+let singleConsecutiveGangCount = [0, 0, 0, 0];
 
 const clearActionState = () => {
   actionState.isWaiting = false;
@@ -890,7 +927,9 @@ const tuoguanPlay = () => {
   const canDiscard = gameState.handTiles.length % 3 === 2 || gameState.handTiles.length % 3 === 0;
   if (canDiscard) {
     const strategy = new NpcStrategy(gameState.handTiles, gameState.wangTile, getMyExposed(), gameState.discards, gameState.deckRemaining);
-    const tile = strategy.chooseDiscard();
+    const tile = singleGangLocks[0] && singleForcedDiscardTiles[0] != null
+      ? singleForcedDiscardTiles[0]
+      : strategy.chooseDiscard();
     if (tile != null) {
       const idx = gameState.handTiles.indexOf(tile);
       if (idx >= 0) { gameState.selectedTileIndex = idx; setTimeout(() => playTile(idx), 400); }
@@ -1061,6 +1100,7 @@ const enterGame = (mode) => {
 const backToMenu = () => {
   gameMode.value = 'single';
   isInMenu.value = true;
+  showDifficultySelect.value = false;
   unlockOrientation();
   exitFullscreen();
   updateGameScale(); // 恢复桌面缩放
@@ -1778,6 +1818,9 @@ const startRound = () => {
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   singleGangLocks = [null, null, null, null];
+  singleForcedDiscardTiles = [null, null, null, null];
+  singleGangFlowerPlayer = -1;
+  singleConsecutiveGangCount = [0, 0, 0, 0];
 
   gameState.gamePhase = 'PLAYING';
   roundStartScores = gameState.players.map(player => player.score);
@@ -1895,6 +1938,8 @@ const finishSingleDrawRound = () => {
 };
 
 const startSingleGangReplacement = (playerIndex, gangType) => {
+  singleGangFlowerPlayer = playerIndex;
+  singleConsecutiveGangCount[playerIndex]++;
   if (gameState.deckRemaining <= 4) { finishSingleDrawRound(); return; }
   const remainingIndices = gameState.wallTiles
     .map((tile, index) => tile != null ? index : -1)
@@ -1915,10 +1960,12 @@ const startSingleGangReplacement = (playerIndex, gangType) => {
     if (gameState.gamePhase !== 'PLAYING') return;
     if (playerIndex === 0) {
       gameState.handTiles.push(replacementTile);
+      singleForcedDiscardTiles[playerIndex] = replacementTile;
       actionState.canGang = canSelfGang(0, gameState.handTiles);
       actionState.canHu = checkSinglePlayerHu(0, gameState.handTiles).canHu;
     } else {
       gameState.npcHands[playerIndex].push(replacementTile);
+      singleForcedDiscardTiles[playerIndex] = replacementTile;
       gameState.npcTileCounts[playerIndex] = gameState.npcHands[playerIndex].length;
       setTimeout(() => npcPlayPhase(playerIndex), 350);
     }
@@ -1938,16 +1985,12 @@ const drawTile = (playerIndex) => {
   if (playerIndex === 0) {
     clearActionState();
     gameState.handTiles.push(newTile);
+    if (singleGangLocks[playerIndex]) singleForcedDiscardTiles[playerIndex] = newTile;
     actionState.canGang = canSelfGang(0, gameState.handTiles);
-    actionState.canHu = HuCalculator.checkHu(
-      gameState.handTiles,
-      gameState.wangTile,
-      gameState.diTile,
-      false,
-      { exposedGroups: getMyExposed() },
-    ).canHu;
+    actionState.canHu = checkSinglePlayerHu(0, gameState.handTiles, { winningTile: newTile }).canHu;
   } else {
     gameState.npcHands[playerIndex].push(newTile);
+    if (singleGangLocks[playerIndex]) singleForcedDiscardTiles[playerIndex] = newTile;
     gameState.npcTileCounts[playerIndex] = gameState.npcHands[playerIndex].length;
     const delay = gameMode.value === 'spectate' ? 300 : 1000;
     setTimeout(() => npcPlayPhase(playerIndex), delay);
@@ -1975,7 +2018,9 @@ const checkSinglePlayerHu = (playerIndex, tiles, extraOptions = {}) => {
   );
   if (!result.canHu) return result;
   const lock = singleGangLocks[playerIndex];
-  const winningTile = tiles[tiles.length - 1];
+  const winningTile = extraOptions.winningTile
+    ?? singleForcedDiscardTiles[playerIndex]
+    ?? tiles[tiles.length - 1];
   return lock && !lock.has(winningTile) ? { ...result, canHu: false } : result;
 };
 
@@ -2103,11 +2148,17 @@ const onTouchEnd = (index, e) => {
 };
 
 const playTile = (index) => {
-  if (gameMode.value !== 'multi' && singleGangLocks[0] && index !== gameState.handTiles.length - 1) {
+  const val = gameState.handTiles[index];
+  if (gameMode.value !== 'multi'
+    && !canDiscardLockedTile(singleGangLocks[0], singleForcedDiscardTiles[0], val)) {
     alert('开杠后牌型已锁定，必须摸什么打什么。');
     return;
   }
-  const val = gameState.handTiles[index];
+  singleForcedDiscardTiles[0] = null;
+  if (singleGangFlowerPlayer === 0) {
+    singleGangFlowerPlayer = -1;
+    singleConsecutiveGangCount[0] = 0;
+  }
   gameState.handTiles.splice(index, 1);
   handTileIds.splice(index, 1); // 同步稳定ID
   // 不排序，保留玩家手动拖拽的顺序
@@ -2183,8 +2234,22 @@ const npcPlayPhase = (playerIndex) => {
     if (gangOption && executeSingleSelfGang(playerIndex, gangOption)) return;
   }
   // 使用AI策略选择要打出的牌
-  const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[playerIndex], gameState.discards, gameState.deckRemaining);
-  let tileToPlay = singleGangLocks[playerIndex] ? hand[hand.length - 1] : strategy.chooseDiscard();
+  const strategy = new NpcStrategy(
+    hand,
+    gameState.wangTile,
+    gameState.exposed[playerIndex],
+    gameState.discards,
+    gameState.deckRemaining,
+    { difficulty: singleDifficulty.value },
+  );
+  let tileToPlay = singleGangLocks[playerIndex] && singleForcedDiscardTiles[playerIndex] != null
+    ? singleForcedDiscardTiles[playerIndex]
+    : strategy.chooseDiscard();
+  singleForcedDiscardTiles[playerIndex] = null;
+  if (singleGangFlowerPlayer === playerIndex) {
+    singleGangFlowerPlayer = -1;
+    singleConsecutiveGangCount[playerIndex] = 0;
+  }
   if (tileToPlay === null) {
     const fallbackIndex = Math.floor(Math.random() * hand.length);
     tileToPlay = hand.splice(fallbackIndex, 1)[0];
@@ -2294,7 +2359,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
        startSingleGangReplacement(npcIndex, 'minggang');
     } else if (actionType === 'peng') {
        // 使用AI策略决定是否碰
-       const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[npcIndex], gameState.discards, gameState.deckRemaining);
+       const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[npcIndex], gameState.discards, gameState.deckRemaining, { difficulty: singleDifficulty.value });
        if (!strategy.shouldPeng(targetTile)) {
          resolveNextSingleIntercept(); return; // AI放弃后继续询问下一优先候选
        }
@@ -2309,7 +2374,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
     } else if (actionType === 'chi') {
        let combos = RuleChecker.canChi(hand, targetTile);
        // 使用AI策略选择最优吃法
-       const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[npcIndex], gameState.discards, gameState.deckRemaining);
+       const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[npcIndex], gameState.discards, gameState.deckRemaining, { difficulty: singleDifficulty.value });
        let combo = strategy.shouldChi(combos, targetTile) || combos[0];
        combo.forEach(t => hand.splice(hand.indexOf(t), 1));
        gameState.discards.pop();
@@ -2568,6 +2633,9 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
   // 扎鸟
   zhaNiao(playerIndex);
   const niaoInfo = gameState.zhaNiaoResult;
+  const gangMultiplier = singleGangFlowerPlayer === playerIndex
+    ? 2 ** Math.max(1, singleConsecutiveGangCount[playerIndex])
+    : 1;
 
   // 保存亮牌数据
   gameState.showdownHands = [
@@ -2584,7 +2652,8 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
   // 自动计分结算
   if (gameMode.value === 'single') {
     const baseAmount = Math.max(1, huResult.baseFan || 1)
-      * (huResult.hardMultiplier || 1);
+      * (huResult.hardMultiplier || 1)
+      * gangMultiplier;
     const losers = isSelfDraw
       ? [0, 1, 2, 3].filter(index => index !== playerIndex)
       : [sourceDiscarderIndex];
@@ -2601,8 +2670,10 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
     fanBreakdown: huResult.fanBreakdown || [],
     baseFan: Math.max(1, huResult.baseFan || 1),
     hardMultiplier: huResult.hardMultiplier || 1,
-    gangMultiplier: 1,
-    referenceFan: Math.max(1, huResult.baseFan || 1) * (huResult.hardMultiplier || 1),
+    gangMultiplier,
+    referenceFan: Math.max(1, huResult.baseFan || 1)
+      * (huResult.hardMultiplier || 1)
+      * gangMultiplier,
     zhaNiao: niaoInfo?.niaoTile != null
       ? [{ tile: niaoInfo.niaoTile, type: niaoInfo.type, pos: niaoInfo.pos }]
       : [],
@@ -3167,6 +3238,15 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .mode-dialog h2 { color: #f7e8c4; font: 700 34px/1.2 'STKaiti','KaiTi','Microsoft YaHei',serif; letter-spacing: 7px; margin: 3px 0 2px; text-shadow: 0 2px 12px rgba(0,0,0,.4); }
 .mode-subtitle { margin: 0 0 14px; color: #8fa79b; font-size: 12px; letter-spacing: 3px; }
 .mode-actions { display: grid; gap: 7px; }
+.difficulty-select { display: grid; gap: 7px; }
+.difficulty-title { color: #e5c67e; font-size: 16px; font-weight: 800; margin-bottom: 3px; text-align: center; }
+.difficulty-btn { width: 100%; min-height: 55px; padding: 8px 13px; display: flex; align-items: center; justify-content: space-between; text-align: left; color: #f4ead2; border: 1px solid rgba(218,184,116,.18); border-radius: 14px; background: rgba(255,255,255,.035); cursor: pointer; transition: .2s ease; }
+.difficulty-btn span:first-child { display: grid; gap: 2px; }
+.difficulty-btn strong { font-size: 15px; }
+.difficulty-btn small { color: rgba(244,234,210,.62); font-size: 11px; }
+.difficulty-btn:hover, .difficulty-btn.selected { border-color: rgba(114,186,137,.65); background: rgba(42,116,79,.28); transform: translateY(-1px); }
+.difficulty-back { margin-top: 3px; padding: 7px; border: 0; color: rgba(244,234,210,.68); background: transparent; cursor: pointer; }
+.difficulty-back:hover { color: #e5c67e; }
 .mode-btn { width: 100%; min-height: 55px; margin: 0; padding: 8px 12px; display: flex; align-items: center; gap: 12px; text-align: left; color: #f4ead2; border: 1px solid rgba(218,184,116,.18); border-radius: 14px; background: rgba(255,255,255,.035); box-shadow: inset 0 1px rgba(255,255,255,.025); transition: .22s ease; }
 .mode-btn:hover { transform: translateY(-2px); border-color: rgba(226,190,121,.65); background: rgba(218,184,116,.09); box-shadow: 0 10px 22px rgba(0,0,0,.22); }
 .mode-btn:active { transform: translateY(0) scale(.99); }

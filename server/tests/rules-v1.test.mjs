@@ -70,6 +70,28 @@ const pureSuitWithOrdinaryPair = hu([
 assert.equal(pureSuitWithOrdinaryPair.canHu, true, '清一色允许非258的相同牌作对子');
 assert.ok(pureSuitWithOrdinaryPair.types.includes('清一色'));
 
+const pureTripletsCombination = hu([
+  11, 11, 11,
+  12, 12, 12,
+  14, 14, 14,
+  15, 15, 15,
+  19, 19,
+]);
+assert.deepEqual(
+  pureTripletsCombination.types,
+  ['碰碰胡', '清一色'],
+  '同一副牌同时满足清一色和碰碰胡时必须叠加识别',
+);
+assert.equal(pureTripletsCombination.baseFan, 4);
+
+const softJiangJiang = hu(
+  [11, 12, 12, 15, 15, 18, 18, 22, 22, 25, 25, 28, 28, 28],
+  11,
+);
+assert.ok(softJiangJiang.types.includes('将将胡'));
+assert.equal(softJiangJiang.wangUsedAsWild, 1, '非258的王必须作为万能牌才能组成将将胡');
+assert.equal(softJiangJiang.hardMultiplier, 1, '使用万能王的将将胡应为软庄');
+
 const ordinaryHandWithInvalidPair = hu([
   11, 11,
   11, 12, 13,
