@@ -271,20 +271,26 @@ export class NpcStrategy {
   shouldChi(combinations, targetTile) {
     if (!combinations?.length || this.targetPattern.name === '七小对'
       || this.targetPattern.name === '碰碰胡' || this.targetPattern.name === '将将胡') return null;
+    // 王虽然可以按原牌参加吃，但困难/专家 NPC 不会主动把手中王固定进副露。
+    const protectedCombinations = ['hard', 'expert'].includes(this.difficulty)
+      ? combinations.filter(combo => !combo.includes(this.wangTile))
+      : combinations;
+    if (!protectedCombinations.length) return null;
     const before = this.actionStateScore(this.hand, this.exposed);
     let best = null;
-    for (const combo of combinations) {
+    for (const combo of protectedCombinations) {
       const hand = [...this.hand];
       combo.forEach(tile => hand.splice(hand.indexOf(tile), 1));
       const group = { type: 'chi', tiles: [...combo, targetTile].sort((a, b) => a - b) };
       const exposed = [...this.exposed, group];
       const score = this.bestPostClaimScore(hand, exposed)
         + (this.targetPattern.name === '清一色' && tileSuit(targetTile) === this.targetPattern.suit ? 45 : 0)
+        - (combo.includes(this.wangTile) ? 120 : 0)
         - 18;
       if (!best || score > best.score) best = { combo, score };
     }
     if (this.difficulty === 'easy') return this.random() < 0.5
-      ? combinations[Math.floor(this.random() * combinations.length)]
+      ? protectedCombinations[Math.floor(this.random() * protectedCombinations.length)]
       : null;
     const threshold = this.difficulty === 'expert' ? 2 : this.difficulty === 'hard' ? 5 : 8;
     return best && best.score > before + threshold ? best.combo : null;

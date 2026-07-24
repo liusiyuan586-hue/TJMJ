@@ -43,4 +43,17 @@ import { canDiscardLockedTile } from '../../frontend/src/core/lockedDiscard.js';
   assert.equal(canDiscardLockedTile(null, null, 12), true, '未锁定时不限制出牌');
 }
 
+{
+  const hand = [11, 12, 14, 16, 18, 21, 23, 25, 27, 29, 31, 33, 35];
+  const expert = new NpcStrategy(hand, 12, [], [], 72, {
+    difficulty: 'expert',
+    random: () => 0.5,
+  });
+  assert.equal(
+    expert.shouldChi([[11, 12]], 13),
+    null,
+    '专家 NPC 不应为了吃牌把手中王固定进副露',
+  );
+}
+
 console.log('npc-strategy.test: ok');

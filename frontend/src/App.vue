@@ -2375,7 +2375,11 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
        let combos = RuleChecker.canChi(hand, targetTile);
        // 使用AI策略选择最优吃法
        const strategy = new NpcStrategy(hand, gameState.wangTile, gameState.exposed[npcIndex], gameState.discards, gameState.deckRemaining, { difficulty: singleDifficulty.value });
-       let combo = strategy.shouldChi(combos, targetTile) || combos[0];
+       const combo = strategy.shouldChi(combos, targetTile);
+       if (!combo) {
+         resolveNextSingleIntercept();
+         return;
+       }
        combo.forEach(t => hand.splice(hand.indexOf(t), 1));
        gameState.discards.pop();
        gameState.exposed[npcIndex].push({ type: 'chi', tiles: [combo[0], targetTile, combo[1]].sort((a,b)=>a-b) });
@@ -2406,6 +2410,8 @@ const handlePeng = () => {
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
+  // 碰后可能仍留有第四张同牌，可立即补杠；也可能存在其他合法暗杠。
+  actionState.canGang = canSelfGang(0, gameState.handTiles);
   speak('peng');
 };
 
@@ -2450,6 +2456,8 @@ const handleChiWithCombo = (combo) => {
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
+  // 吃牌改变了手牌和副露，重新计算自身杠候选，避免按钮沿用清空后的旧状态。
+  actionState.canGang = canSelfGang(0, gameState.handTiles);
   speak('chi');
 };
 

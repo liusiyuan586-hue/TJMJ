@@ -124,6 +124,17 @@ const exposedScreenshotHu = hu(
 assert.equal(exposedScreenshotHu.canHu, true, '有三组副露时应按剩余一组加一对复核胡牌');
 assert.equal(exposedScreenshotHu.wangUsedAsWild, 1, '二万王可补三万组成二三四万');
 
+const postPengBuGang = RuleChecker.canBuGang(
+  [21, 11, 12, 13, 14, 15, 16, 17, 18, 22, 22],
+  [{ type: 'peng', tiles: [21, 21, 21] }],
+  39,
+);
+assert.deepEqual(
+  postPengBuGang,
+  [{ tile: 21, groupIndex: 0 }],
+  '碰牌后手里保留第四张同牌且补杠后仍听牌时，应立即提供补杠候选',
+);
+
 const black = HuCalculator.checkHu(
   [11, 13, 14, 16, 17, 19, 21, 23, 24, 26, 27, 29, 31, 33],
   39,
