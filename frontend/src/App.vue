@@ -232,7 +232,7 @@
         <div class="player-bottom" v-if="gameState.gamePhase === 'PLAYING' || gameState.gamePhase === 'SETTLEMENT'">
           <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(0) }">
             <img :src="getImg(`avatars/${gameState.players[seat(0)].avatar}.png`)" class="avatar-img clickable" @click.stop="openEmojiPicker(seat(0))" />
-            <span class="name">{{ gameMode === 'spectate' ? gameState.players[spectateView].name : gameState.players[seat(0)].name }}<span v-if="gameMode === 'spectate'" style="font-size:9px;color:#ffd700;"> (观战)</span></span>
+            <span class="name">{{ gameMode === 'spectate' ? gameState.players[spectateView].name : gameState.players[seat(0)].name }}<span class="ting-badge" v-if="gameState.npcFirstTurnTing[seat(0)]">听</span><span v-if="gameMode === 'spectate'" style="font-size:9px;color:#ffd700;"> (观战)</span></span>
             <span class="score clickable" :class="gameState.players[seat(0)].score >= 0 ? 'score-up' : 'score-down'" @click.stop="openNumpad(seat(0))">{{ gameState.players[seat(0)].score >= 0 ? '+' : '' }}{{ gameState.players[seat(0)].score }}</span>
           </div>
           
@@ -457,7 +457,7 @@ import { RuleChecker } from './core/RuleChecker.js';
 import { NpcStrategy } from './ai/NpcStrategy.js';
 import { canDiscardLockedTile } from './core/lockedDiscard.js';
 import { speak, playDong, playWin, speakTile } from './utils/speech.js';
-import { connect, send, on, off, netState, disconnect, netLatency, setReconnectEnabled } from './network/client.js';
+import { connect, send, on, off, netState, disconnect, netLatency, setReconnectEnabled, getClientId } from './network/client.js';
 import AgoraRTC from 'agora-rtc-sdk-ng';
 
 // 【核心解法】动态读取环境路径，彻底消灭 404！
@@ -1163,28 +1163,10 @@ let chatMsgId = 0;
 const myPlayerIndexForChat = ref(-1);
 
 // === 自动随机弹幕（每30秒） ===
-const autoDanmakuPhrases = ['一个个不急死哒', '你看咯你看咯', '快点咯'];
-let autoDanmakuTimer = null;
-let autoDanmakuDelay = null;
 const startAutoDanmaku = () => {
   stopAutoDanmaku();
-  // 单机模式保持安静，不发送“快点咯”等系统催促弹幕。
-  if (gameMode.value === 'single') return;
-  // 首条5秒后弹出，之后每30秒
-  autoDanmakuDelay = setTimeout(() => {
-    if (gameState.gamePhase !== 'PLAYING') return;
-    const phrase = autoDanmakuPhrases[Math.floor(Math.random() * autoDanmakuPhrases.length)];
-    addChatMessage({ id: ++chatMsgId, from: -1, fromName: '系统', text: phrase });
-  }, 5000);
-  autoDanmakuTimer = setInterval(() => {
-    if (gameState.gamePhase !== 'PLAYING') return;
-    const phrase = autoDanmakuPhrases[Math.floor(Math.random() * autoDanmakuPhrases.length)];
-    addChatMessage({ id: ++chatMsgId, from: -1, fromName: '系统', text: phrase });
-  }, 30000);
 };
 const stopAutoDanmaku = () => {
-  if (autoDanmakuDelay) { clearTimeout(autoDanmakuDelay); autoDanmakuDelay = null; }
-  if (autoDanmakuTimer) { clearInterval(autoDanmakuTimer); autoDanmakuTimer = null; }
 };
 
 const toggleChat = () => {
@@ -1228,16 +1210,31 @@ const micLevel = ref(0);
 let agoraClient = null;
 let agoraLocalTrack = null;
 let micLevelTimer = null;
+let agoraJoinedChannel = '';
+let agoraJoinPromise = null;
+
+const resumeRemoteAudio = async () => {
+  try { await AgoraRTC.resumeAudioContext?.(); } catch (_) {}
+  (agoraClient?.remoteUsers || []).forEach(user => {
+    try { user.audioTrack?.play(); } catch (_) {}
+  });
+};
+window.addEventListener('pointerdown', resumeRemoteAudio, { passive: true });
 
 // ===== Agora 声网语音 =====
 const initAgoraClient = () => {
   if (agoraClient) return;
   agoraClient = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
   agoraClient.on('user-published', async (user, mediaType) => {
-    await agoraClient.subscribe(user, mediaType);
-    if (mediaType === 'audio') {
-      user.audioTrack.play();
-      console.log('[语音] 远端用户音频已播放: uid=' + user.uid);
+    try {
+      await agoraClient.subscribe(user, mediaType);
+      if (mediaType === 'audio') {
+        await resumeRemoteAudio();
+        user.audioTrack?.play();
+        console.log('[语音] 远端用户音频已播放: uid=' + user.uid);
+      }
+    } catch (error) {
+      console.error('[语音] 订阅远端音频失败: uid=' + user.uid, error);
     }
   });
   agoraClient.on('user-unpublished', (user) => {
@@ -1254,17 +1251,31 @@ const fetchAgoraToken = (roomId) => {
         off('agora_token', handler);
         if (msg.token) {
           console.log('[语音] Token=' + msg.token.substring(0,30) + '...');
-          resolve(msg.token);
+          resolve({
+            token: msg.token,
+            appId: msg.appId || AGORA_APP_ID,
+            channel: msg.channel || `tjmj_${roomId}`,
+            uid: msg.uid ?? netState.playerIndex + 1,
+          });
         } else {
           console.log('[语音] 服务端无证书，尝试App ID无Token模式');
-          resolve(null);
+          resolve({
+            token: null,
+            appId: msg.appId || AGORA_APP_ID,
+            channel: msg.channel || `tjmj_${roomId}`,
+            uid: msg.uid ?? netState.playerIndex + 1,
+          });
         }
       }
     };
     on('agora_token', handler);
     const uid = netState.playerIndex + 1;
     send({ type: 'get_agora_token', channel: 'tjmj_' + roomId, uid });
-    setTimeout(() => { off('agora_token', handler); console.log('[语音] Token请求超时'); resolve(null); }, 5000);
+    setTimeout(() => {
+      off('agora_token', handler);
+      console.log('[语音] Token请求超时');
+      resolve({ token: null, appId: AGORA_APP_ID, channel: `tjmj_${roomId}`, uid: netState.playerIndex + 1 });
+    }, 5000);
   });
 };
 
@@ -1274,13 +1285,26 @@ const joinAgoraChannel = async (roomId) => {
     setTimeout(() => joinAgoraChannel(netState.roomId), 1000);
     return;
   }
+  const targetChannel = 'tjmj_' + roomId;
+  if (agoraJoinedChannel === targetChannel && agoraClient?.connectionState === 'CONNECTED') {
+    await resumeRemoteAudio();
+    return;
+  }
+  if (agoraJoinPromise) return agoraJoinPromise;
+  agoraJoinPromise = (async () => {
   try {
     initAgoraClient();
-    const token = await fetchAgoraToken(roomId);
-    const channel = 'tjmj_' + roomId;
+    if (agoraClient.connectionState === 'CONNECTED') {
+      await agoraClient.leave();
+      agoraJoinedChannel = '';
+    }
+    const credentials = await fetchAgoraToken(roomId);
+    const token = credentials.token;
+    const channel = credentials.channel || targetChannel;
     console.log('[语音] 正在加入频道: ' + channel + ' appId=' + AGORA_APP_ID.substring(0,8) + '... token=' + (token ? '有('+token.substring(0,20)+'...)' : '无'));
-    const uid = netState.playerIndex + 1;
-    await agoraClient.join(AGORA_APP_ID, channel, token, uid);
+    const uid = credentials.uid ?? netState.playerIndex + 1;
+    await agoraClient.join(credentials.appId, channel, token, uid);
+    agoraJoinedChannel = channel;
     console.log('[语音] ✓ 已加入频道: ' + channel);
     if (micEnabled.value && agoraLocalTrack) {
       await agoraClient.publish([agoraLocalTrack]);
@@ -1296,7 +1320,11 @@ const joinAgoraChannel = async (roomId) => {
       console.log('[语音] 其他错误，3秒后重试...');
       setTimeout(() => joinAgoraChannel(roomId), 3000);
     }
+  } finally {
+    agoraJoinPromise = null;
   }
+  })();
+  return agoraJoinPromise;
 };
 
 const leaveAgoraChannel = async () => {
@@ -1307,6 +1335,7 @@ const leaveAgoraChannel = async () => {
     }
     if (agoraClient) {
       await agoraClient.leave();
+      agoraJoinedChannel = '';
       console.log('[语音] 已离开Agora频道');
     }
   } catch(e) {}
@@ -1328,6 +1357,7 @@ const stopMicLevelMonitor = () => {
 };
 
 const toggleMic = async () => {
+  await resumeRemoteAudio();
   if (micEnabled.value) {
     if (agoraClient && agoraLocalTrack) {
       try { await agoraClient.unpublish([agoraLocalTrack]); } catch(e) {}
@@ -1339,7 +1369,7 @@ const toggleMic = async () => {
       agoraLocalTrack = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true, AGC: true });
       micEnabled.value = true;
       startMicLevelMonitor();
-      if (agoraClient && agoraClient.channelName) {
+      if (agoraClient?.connectionState === 'CONNECTED') {
         await agoraClient.publish([agoraLocalTrack]);
       }
     } catch (e) {
@@ -1353,6 +1383,7 @@ const toggleMic = async () => {
 const closeAllPeerConnections = async () => {
   await leaveAgoraChannel();
   agoraClient = null;
+  agoraJoinPromise = null;
   if (_micCtx) { try { _micCtx.suspend(); } catch(e) {} }
 };
 
@@ -1429,7 +1460,7 @@ const createRoom = async () => {
       : Number(roundCountChoice.value);
     roomOptions.roundCount = selectedRoundCount;
     setReconnectEnabled(roomOptions.reconnect);
-    send({ type: 'create_room', name: multiState.playerName, avatar: gameState.players[0].avatar, options: { ...roomOptions } });
+    send({ type: 'create_room', name: multiState.playerName, avatar: gameState.players[0].avatar, clientId: getClientId(), options: { ...roomOptions } });
   } catch (e) {
     multiState.error = '连接服务器失败，请确认服务器已启动';
   }
@@ -1452,7 +1483,7 @@ const joinRoom = async () => {
   try {
     await connect();
     setupNetworkListeners();
-    send({ type: 'join_room', roomId: multiState.joinInput, name: multiState.playerName, avatar: gameState.players[0].avatar });
+    send({ type: 'join_room', roomId: multiState.joinInput, name: multiState.playerName, avatar: gameState.players[0].avatar, clientId: getClientId() });
   } catch (e) {
     multiState.error = '连接服务器失败';
   }
@@ -1523,10 +1554,7 @@ const setupNetworkListeners = () => {
       gameState.players[i].score = p.score != null ? p.score : gameState.players[i].score;
     });
     if (msg.roomOptions) Object.assign(roomOptions, msg.roomOptions);
-    // 更新语音连接（新人加入时自动建连，不必开麦也能听）
-    if (netState.roomId) {
-      setTimeout(() => joinAgoraChannel(netState.roomId), 500);
-    }
+    // Agora 会通过 user-published 自动订阅新玩家，无需重复加入频道。
   });
 
   on('error', (msg) => {
@@ -1561,6 +1589,7 @@ const setupNetworkListeners = () => {
     gameState.wallTiles = msg.wallTiles || [];
     gameState.npcTileCounts = msg.tileCounts || [13, 13, 13, 13];
     gameState.npcFirstTurnTing = msg.firstTurnTing || [false, false, false, false];
+    actionState.canTing = gameMode.value === 'multi' && !!msg.canFirstTurnTing;
     if (msg.roomOptions) Object.assign(roomOptions, msg.roomOptions);
     settlementReference.value = null;
     gangDrawChoice.active = false;
@@ -1625,6 +1654,7 @@ const setupNetworkListeners = () => {
   });
 
   on('drew_tile', (msg) => {
+    actionState.canTing = false;
     gameState.handTiles.push(msg.tile); // 放最右边，不排序
     actionState.canGang = canSelfGang(netState.playerIndex, gameState.handTiles);
   });
@@ -1635,6 +1665,11 @@ const setupNetworkListeners = () => {
       return;
     }
     actionState.canHu = true;
+  });
+
+  on('first_turn_ting', (msg) => {
+    gameState.npcFirstTurnTing = msg.firstTurnTing || gameState.npcFirstTurnTing;
+    if (msg.playerIndex === netState.playerIndex) actionState.canTing = false;
   });
 
   on('action_prompt', (msg) => {
@@ -2416,7 +2451,12 @@ const handlePeng = () => {
 };
 
 const handleTing = () => {
-  if (!actionState.canTing || gameMode.value === 'multi') return;
+  if (!actionState.canTing) return;
+  if (gameMode.value === 'multi') {
+    send({ type: 'action', action: 'ting' });
+    actionState.canTing = false;
+    return;
+  }
   const winningTiles = RuleChecker.getTingTiles(
     gameState.handTiles,
     gameState.wangTile,

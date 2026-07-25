@@ -28,6 +28,22 @@ let lastRoomId = null;
 let lastPlayerName = '';
 let lastAvatar = '';
 let reconnectEnabled = true;
+const clientId = (() => {
+  const key = 'tjmj_client_id';
+  try {
+    let value = localStorage.getItem(key);
+    if (!value) {
+      value = globalThis.crypto?.randomUUID?.()
+        || `device-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      localStorage.setItem(key, value);
+    }
+    return value;
+  } catch (_) {
+    return `session-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+})();
+
+export const getClientId = () => clientId;
 
 export const setReconnectEnabled = enabled => {
   reconnectEnabled = enabled !== false;
@@ -110,6 +126,7 @@ const scheduleReconnect = () => {
           roomId: lastRoomId,
           name: lastPlayerName,
           avatar: lastAvatar,
+          clientId,
         });
         console.log('[client] 重连成功，已重新加入房间', lastRoomId);
       }

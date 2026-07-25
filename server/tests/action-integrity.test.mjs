@@ -19,6 +19,41 @@ const makeRoom = () => {
 };
 
 {
+  const room = new GameRoom('DEVICE', () => {});
+  const socketA = { readyState: 1, send: () => {} };
+  const socketB = { readyState: 1, send: () => {} };
+  assert.equal(room.addPlayer(socketA, 'NPC49', '', 'same-device'), 0);
+  assert.equal(
+    room.addPlayer(socketB, 'NPC49', '', 'same-device'),
+    -2,
+    '同一设备不能在同一房间重复占用座位',
+  );
+}
+
+{
+  const { room, messages } = makeRoom();
+  room.dealerIndex = 0;
+  room.wangTile = 39;
+  room.diTile = 31;
+  room.hands[1] = [11, 11, 11, 12, 13, 14, 15, 16, 17, 18, 18, 18, 22];
+  room.handleAction(1, 'ting');
+  assert.equal(room.firstTurnTing[1], true, '闲家合法起手听牌应允许主动报听');
+  assert.ok(room.tingLocks[1]?.has(22), '报听后必须锁定服务端复核得到的听口');
+  assert.equal(messages[0].at(-1)?.type, 'first_turn_ting');
+}
+
+{
+  const { room, messages } = makeRoom();
+  room.dealerIndex = 0;
+  room.wangTile = 39;
+  room.diTile = 31;
+  room.hands[1] = [11, 12, 14, 16, 18, 21, 23, 25, 27, 29, 31, 33, 35];
+  room.handleAction(1, 'ting');
+  assert.equal(room.firstTurnTing[1], false, '未听牌的闲家不能伪报听');
+  assert.equal(messages[1].at(-1)?.type, 'error');
+}
+
+{
   const { room } = makeRoom();
   room.wallTiles = [null, 12, null, 13];
   room.drawCursor = 0;

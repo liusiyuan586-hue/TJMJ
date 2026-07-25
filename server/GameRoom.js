@@ -90,12 +90,15 @@ export class GameRoom {
     };
   }
 
-  addPlayer(ws, name, avatar) {
+  addPlayer(ws, name, avatar, clientId = '') {
     if (this.players.length >= 4) return -1;
+    if (clientId && this.players.some(player => player.connected && player.clientId === clientId)) {
+      return -2;
+    }
     const idx = this.players.length;
     const player = {
       id: idx,
-      ws, name, avatar,
+      ws, name, avatar, clientId,
       score: 0,
       ready: false,
       connected: true,
@@ -196,14 +199,14 @@ export class GameRoom {
     // 不排序，保留发牌顺序（玩家可拖拽自定义排列）
     this.currentPlayerIndex = this.dealerIndex;
 
-    // 起手胡与起手报听：庄家可选择胡，闲家记录“听”状态。
+    // 起手胡与起手报听：庄家可选择胡；闲家由客户端明确选择是否报听。
     const dealerCheck = HuCalculator.checkFirstTurn(this.hands[this.dealerIndex], this.wangTile, true, this.diTile);
     this.firstTurnOpportunity[this.dealerIndex] = false;
+    const firstTurnTingChecks = [null, null, null, null];
     for (let i = 0; i < 4; i++) {
       if (i === this.dealerIndex) continue;
       const firstCheck = HuCalculator.checkFirstTurn(this.hands[i], this.wangTile, false, this.diTile);
-      this.firstTurnTing[i] = firstCheck.canFirstTurnTing;
-      if (firstCheck.canFirstTurnTing) this.tingLocks[i] = new Set(firstCheck.winningTiles);
+      firstTurnTingChecks[i] = firstCheck;
     }
 
     // 通知每个人他的牌和王
@@ -223,6 +226,7 @@ export class GameRoom {
         players: this.playersInfo(),
         roomOptions: this.options,
         firstTurnTing: this.firstTurnTing,
+        canFirstTurnTing: !!firstTurnTingChecks[i]?.canFirstTurnTing,
       });
     });
 
@@ -302,6 +306,32 @@ export class GameRoom {
 
   handleAction(playerIndex, actionType, combo = null) {
     try {
+      if (actionType === 'ting') {
+        if (playerIndex === this.dealerIndex || !this.firstTurnOpportunity[playerIndex]
+          || this.firstTurnTing[playerIndex] || this.exposed[playerIndex]?.length) {
+          this.sendTo(playerIndex, { type: 'error', message: '当前不能报听' });
+          return;
+        }
+        const check = HuCalculator.checkFirstTurn(
+          this.hands[playerIndex],
+          this.wangTile,
+          false,
+          this.diTile,
+        );
+        if (!check.canFirstTurnTing || !check.winningTiles?.length) {
+          this.sendTo(playerIndex, { type: 'error', message: '当前牌型未听牌，不能报听' });
+          return;
+        }
+        this.firstTurnTing[playerIndex] = true;
+        this.tingLocks[playerIndex] = new Set(check.winningTiles);
+        this.firstTurnOpportunity[playerIndex] = false;
+        this.broadcast({
+          type: 'first_turn_ting',
+          playerIndex,
+          firstTurnTing: this.firstTurnTing,
+        });
+        return;
+      }
       if (this.pendingGangDraw) { this.sendTo(playerIndex, { type: 'error', message: '请先完成开杠选牌' }); return; }
       console.log(`[服务器] handleAction: p${playerIndex} ${actionType} combo=${combo} pending=${!!this.pendingActions}`);
       const pa = this.pendingActions;
@@ -841,6 +871,7 @@ export class GameRoom {
       return;
     }
     const tile = this.physicalDraw();
+    if (!this.firstTurnTing[cp]) this.firstTurnOpportunity[cp] = false;
     this.hands[cp].push(tile); // 不排序，新牌留在最右侧
     this.lastDrawnTiles[cp] = tile;
     this.sendTo(cp, { type: 'drew_tile', tile });

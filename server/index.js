@@ -78,14 +78,28 @@ wss.on('connection', (ws) => {
         console.log(`[服务器] 创建房间 ${roomId}`);
         const room = new GameRoom(roomId, (id) => rooms.delete(id), msg.options || {});
         rooms.set(roomId, room);
-        myPlayerIndex = room.addPlayer(ws, msg.name || '玩家', msg.avatar || '1.表情包');
+        myPlayerIndex = room.addPlayer(ws, msg.name || '玩家', msg.avatar || '1.表情包', msg.clientId || '');
+        if (myPlayerIndex < 0) {
+          ws.send(JSON.stringify({
+            type: 'error',
+            message: myPlayerIndex === -2 ? '当前设备已经在该房间占有一个座位' : '房间已满',
+          }));
+          return;
+        }
         myRoom = room;
-        ws.send(JSON.stringify({ type: 'room_created', roomId, playerIndex: myPlayerIndex, roomOptions: room.options }));
+        ws.send(JSON.stringify({
+          type: 'room_created', roomId, playerIndex: myPlayerIndex, roomOptions: room.options,
+          name: msg.name || '玩家', avatar: msg.avatar || '1.表情包',
+        }));
         broadcastRoomPlayers(room);
         break;
       }
 
       case 'join_room': {
+        if (myRoom && myPlayerIndex >= 0 && myRoom.players[myPlayerIndex]?.ws === ws) {
+          ws.send(JSON.stringify({ type: 'error', message: '当前设备已经在房间中，请勿重复加入' }));
+          return;
+        }
         const roomId = msg.roomId?.toUpperCase?.() || msg.roomId;
         console.log(`[服务器] 玩家加入房间 ${roomId}, 当前在线 ${rooms.has(roomId) ? rooms.get(roomId).players.length : 0}/4`);
         let room = rooms.get(roomId);
@@ -96,9 +110,19 @@ wss.on('connection', (ws) => {
           rooms.set('8888', room);
           console.log('[服务器] 测试房间 8888 已重建');
         }
+        const duplicateDeviceIndex = room?.players.findIndex(player =>
+          msg.clientId && player.clientId && player.clientId === msg.clientId
+        ) ?? -1;
+        if (duplicateDeviceIndex >= 0 && room.players[duplicateDeviceIndex].connected) {
+          ws.send(JSON.stringify({ type: 'error', message: '当前设备已经在该房间占有一个座位' }));
+          return;
+        }
         if (room && room.state !== 'LOBBY' && room.options.reconnect) {
           const reconnectIndex = room.players.findIndex(player =>
-            !player.connected && player.name === (msg.name || '玩家')
+            !player.connected && (
+              (msg.clientId && player.clientId === msg.clientId)
+              || (!msg.clientId && player.name === (msg.name || '玩家'))
+            )
           );
           if (reconnectIndex >= 0) {
             room.players[reconnectIndex].ws = ws;
@@ -111,6 +135,8 @@ wss.on('connection', (ws) => {
               playerIndex: myPlayerIndex,
               roomOptions: room.options,
               reconnected: true,
+              name: room.players[reconnectIndex].name,
+              avatar: room.players[reconnectIndex].avatar,
             }));
             broadcastRoomPlayers(room);
             room.broadcastPublic();
@@ -125,10 +151,20 @@ wss.on('connection', (ws) => {
           ws.send(JSON.stringify({ type: 'error', message: '房间已满' }));
           return;
         }
-        myPlayerIndex = room.addPlayer(ws, msg.name || '玩家', msg.avatar || '1.表情包');
+        myPlayerIndex = room.addPlayer(ws, msg.name || '玩家', msg.avatar || '1.表情包', msg.clientId || '');
+        if (myPlayerIndex < 0) {
+          ws.send(JSON.stringify({
+            type: 'error',
+            message: myPlayerIndex === -2 ? '当前设备已经在该房间占有一个座位' : '房间已满',
+          }));
+          return;
+        }
         myRoom = room;
         console.log(`[服务器] 房间 ${roomId} 现有 ${room.players.length}/4 人`);
-        ws.send(JSON.stringify({ type: 'room_joined', roomId: room.id, playerIndex: myPlayerIndex, roomOptions: room.options }));
+        ws.send(JSON.stringify({
+          type: 'room_joined', roomId: room.id, playerIndex: myPlayerIndex, roomOptions: room.options,
+          name: msg.name || '玩家', avatar: msg.avatar || '1.表情包',
+        }));
         broadcastRoomPlayers(room);
 
         // 人满自动开局
@@ -215,7 +251,11 @@ wss.on('connection', (ws) => {
       // === 文字聊天 ===
       case 'chat': {
         if (!myRoom || !msg.text) return;
-        myRoom.broadcast({ type: 'chat', from: myPlayerIndex, fromName: msg.fromName || ('玩家' + (myPlayerIndex + 1)), text: msg.text });
+        const sender = myRoom.players[myPlayerIndex];
+        if (!sender) return;
+        const text = String(msg.text).trim().slice(0, 120);
+        if (!text) return;
+        myRoom.broadcast({ type: 'chat', from: myPlayerIndex, fromName: sender.name, text });
         break;
       }
 
@@ -264,10 +304,15 @@ wss.on('connection', (ws) => {
 
       // Agora Token 获取
       case 'get_agora_token': {
-        const uid = parseInt(msg.uid) || 1;
-        const token = generateAgoraToken(msg.channel || 'tjmj_test', uid);
-        ws.send(JSON.stringify({ type: 'agora_token', token }));
-        console.log('[服务器] Agora Token: channel=' + msg.channel + ' uid=' + uid + ' token=' + (token ? token.substring(0,30)+'...' : 'null'));
+        if (!myRoom || myPlayerIndex < 0 || !myRoom.players[myPlayerIndex]) {
+          ws.send(JSON.stringify({ type: 'error', message: '加入房间后才能使用语音' }));
+          return;
+        }
+        const uid = myPlayerIndex + 1;
+        const channel = 'tjmj_' + myRoom.id;
+        const token = generateAgoraToken(channel, uid);
+        ws.send(JSON.stringify({ type: 'agora_token', token, appId: AGORA_APP_ID, channel, uid }));
+        console.log('[服务器] Agora Token: channel=' + channel + ' uid=' + uid + ' token=' + (token ? token.substring(0,30)+'...' : 'null'));
         break;
       }
 
