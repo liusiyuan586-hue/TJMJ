@@ -40,6 +40,7 @@ const makeRoom = () => {
   assert.equal(room.firstTurnTing[1], true, '闲家合法起手听牌应允许主动报听');
   assert.ok(room.tingLocks[1]?.has(22), '报听后必须锁定服务端复核得到的听口');
   assert.equal(messages[0].at(-1)?.type, 'first_turn_ting');
+  assert.equal(room.canPlayerFirstTurnTing(1), false, '报听成功后不应重复显示报听入口');
 }
 
 {
@@ -51,6 +52,22 @@ const makeRoom = () => {
   room.handleAction(1, 'ting');
   assert.equal(room.firstTurnTing[1], false, '未听牌的闲家不能伪报听');
   assert.equal(messages[1].at(-1)?.type, 'error');
+}
+
+{
+  const { room, messages } = makeRoom();
+  room.dealerIndex = 0;
+  room.firstTurnTing[1] = true;
+  room.lastHuResult = {
+    canHu: true, type: '平胡', types: ['平胡'], fanBreakdown: [{ name: '平胡', fan: 1 }],
+    baseFan: 1, hardMultiplier: 1,
+  };
+  room.winContext = { type: 'selfDraw' };
+  room.endRound(1);
+  assert.deepEqual(room.players.map(player => player.score), [-2, 6, -2, -2], '报听后自摸应在原结算基础上翻倍');
+  const result = messages[0].findLast(message => message.type === 'round_end');
+  assert.equal(result.settlementReference.tingMultiplier, 2);
+  assert.equal(result.settlementReference.referenceFan, 2);
 }
 
 {

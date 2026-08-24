@@ -331,6 +331,7 @@
               <span>牌型番数：{{ formatFanBreakdown(settlementReference) }}</span>
               <span>基础合计：{{ settlementReference.baseFan }} 番</span>
               <span>{{ (settlementReference.hardMultiplier || 1) === 2 ? '硬庄：×2' : '软庄：×1' }}</span>
+              <span v-if="(settlementReference.tingMultiplier || 1) > 1">报听：×{{ settlementReference.tingMultiplier }}</span>
               <span>杠倍：×{{ settlementReference.gangMultiplier }}</span>
               <strong>参考：{{ settlementReference.referenceFan }} 番</strong>
               <div class="settlement-birds" v-if="settlementReference.zhaNiao?.length">
@@ -1613,6 +1614,9 @@ const setupNetworkListeners = () => {
     gameState.wallTiles = msg.wallTiles || [];
     gameState.npcTileCounts = msg.tileCounts || [13, 13, 13, 13];
     if (msg.firstTurnTing) gameState.npcFirstTurnTing = msg.firstTurnTing;
+    if (!actionState.isWaiting && !gameState.npcFirstTurnTing[netState.playerIndex]) {
+      actionState.canTing = gameMode.value === 'multi' && !!msg.canFirstTurnTing;
+    }
     if (msg.roomOptions) Object.assign(roomOptions, msg.roomOptions);
     if (msg.hands) gameState.npcHands = msg.hands.map(h => [...h]);
     // 观战模式：显示所有玩家手牌；普通模式：智能合并保留拖拽顺序
@@ -2684,6 +2688,7 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
   const gangMultiplier = singleGangFlowerPlayer === playerIndex
     ? 2 ** Math.max(1, singleConsecutiveGangCount[playerIndex])
     : 1;
+  const tingMultiplier = gameState.npcFirstTurnTing[playerIndex] ? 2 : 1;
 
   // 保存亮牌数据
   gameState.showdownHands = [
@@ -2701,7 +2706,8 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
   if (gameMode.value === 'single') {
     const baseAmount = Math.max(1, huResult.baseFan || 1)
       * (huResult.hardMultiplier || 1)
-      * gangMultiplier;
+      * gangMultiplier
+      * tingMultiplier;
     const losers = isSelfDraw
       ? [0, 1, 2, 3].filter(index => index !== playerIndex)
       : [sourceDiscarderIndex];
@@ -2719,9 +2725,11 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
     baseFan: Math.max(1, huResult.baseFan || 1),
     hardMultiplier: huResult.hardMultiplier || 1,
     gangMultiplier,
+    tingMultiplier,
     referenceFan: Math.max(1, huResult.baseFan || 1)
       * (huResult.hardMultiplier || 1)
-      * gangMultiplier,
+      * gangMultiplier
+      * tingMultiplier,
     zhaNiao: niaoInfo?.niaoTile != null
       ? [{ tile: niaoInfo.niaoTile, type: niaoInfo.type, pos: niaoInfo.pos }]
       : [],

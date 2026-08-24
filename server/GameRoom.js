@@ -202,13 +202,6 @@ export class GameRoom {
     // 起手胡与起手报听：庄家可选择胡；闲家由客户端明确选择是否报听。
     const dealerCheck = HuCalculator.checkFirstTurn(this.hands[this.dealerIndex], this.wangTile, true, this.diTile);
     this.firstTurnOpportunity[this.dealerIndex] = false;
-    const firstTurnTingChecks = [null, null, null, null];
-    for (let i = 0; i < 4; i++) {
-      if (i === this.dealerIndex) continue;
-      const firstCheck = HuCalculator.checkFirstTurn(this.hands[i], this.wangTile, false, this.diTile);
-      firstTurnTingChecks[i] = firstCheck;
-    }
-
     // 通知每个人他的牌和王
     this.players.forEach((_, i) => {
       this.sendTo(i, {
@@ -226,7 +219,7 @@ export class GameRoom {
         players: this.playersInfo(),
         roomOptions: this.options,
         firstTurnTing: this.firstTurnTing,
-        canFirstTurnTing: !!firstTurnTingChecks[i]?.canFirstTurnTing,
+        canFirstTurnTing: this.canPlayerFirstTurnTing(i),
       });
     });
 
@@ -427,6 +420,19 @@ export class GameRoom {
     } catch(e) {
       console.log('[服务器] handleAction错误:', e.message);
     }
+  }
+
+  canPlayerFirstTurnTing(playerIndex) {
+    if (playerIndex === this.dealerIndex || !this.firstTurnOpportunity[playerIndex]
+      || this.firstTurnTing[playerIndex] || this.exposed[playerIndex]?.length) return false;
+    const check = HuCalculator.checkFirstTurn(
+      this.hands[playerIndex],
+      this.wangTile,
+      false,
+      this.diTile,
+      this.huOptions(playerIndex),
+    );
+    return !!(check.canFirstTurnTing && check.winningTiles?.length);
   }
 
   handlePass(playerIndex) {
@@ -896,10 +902,11 @@ export class GameRoom {
       const hu = this.lastHuResult || this.checkPlayerHu(winnerIndex, this.hands[winnerIndex]);
       const baseFan = hu.baseFan || Math.max(1, Math.round((hu.score || 3) / 3));
       const hardMultiplier = hu.hardMultiplier || 1;
+      const tingMultiplier = this.firstTurnTing[winnerIndex] ? 2 : 1;
       const gangMultiplier = this.gangFlowerPlayer === winnerIndex
         ? 2 ** Math.max(1, this.consecutiveGangCount[winnerIndex]) : 1;
       const birds = this.options.zhaNiao ? this.drawBirdReferences(winnerIndex) : [];
-      const payments = this.calculatePayments(winnerIndex, baseFan * hardMultiplier * gangMultiplier, birds);
+      const payments = this.calculatePayments(winnerIndex, baseFan * hardMultiplier * gangMultiplier * tingMultiplier, birds);
       payments.forEach(({ payer, amount }) => {
         this.players[payer].score -= amount;
         this.players[winnerIndex].score += amount;
@@ -914,21 +921,23 @@ export class GameRoom {
         hardMultiplier,
         zhaNiao: birds,
         gangMultiplier,
+        tingMultiplier,
         payments,
-        referenceFan: baseFan * hardMultiplier * gangMultiplier,
+        referenceFan: baseFan * hardMultiplier * gangMultiplier * tingMultiplier,
       };
       const additionalSettlements = this.additionalHuResults.map(({ player, huCheck }) => {
         const extraBaseFan = huCheck.baseFan || 1;
         const extraHard = huCheck.hardMultiplier || 1;
         const extraBirds = this.options.zhaNiao ? this.drawBirdReferences(player) : [];
-        const extraPayments = this.calculatePayments(player, extraBaseFan * extraHard, extraBirds);
+        const extraTing = this.firstTurnTing[player] ? 2 : 1;
+        const extraPayments = this.calculatePayments(player, extraBaseFan * extraHard * extraTing, extraBirds);
         extraPayments.forEach(({ payer, amount }) => {
           this.players[payer].score -= amount;
           this.players[player].score += amount;
           this.totalScores[payer] -= amount;
           this.totalScores[player] += amount;
         });
-        return { winnerIndex: player, huType: huCheck.type, payments: extraPayments, zhaNiao: extraBirds };
+        return { winnerIndex: player, huType: huCheck.type, tingMultiplier: extraTing, payments: extraPayments, zhaNiao: extraBirds };
       });
       settlementReference.additionalWinners = additionalSettlements;
     }
@@ -1056,6 +1065,7 @@ export class GameRoom {
         lastDiscard: this.lastDiscard,
         pendingActions: !!this.pendingActions,
         firstTurnTing: this.firstTurnTing,
+        canFirstTurnTing: this.canPlayerFirstTurnTing(i),
         roomOptions: this.options,
       });
     });
