@@ -1925,12 +1925,17 @@ const startRound = () => {
 
   // 【起手胡/起手报听检测】
   // 庄家14张：检查起手胡
-  const dealerHand = dealer === 0 ? gameState.handTiles : gameState.npcHands[dealer];
-  const dealerCheck = HuCalculator.checkFirstTurn(dealerHand, gameState.wangTile, true);
+  const dealerHand = gameState.npcHands[dealer];
+  const dealerCheck = HuCalculator.checkFirstTurn(
+    dealerHand,
+    gameState.wangTile,
+    true,
+    gameState.diTile,
+  );
   if (dealerCheck.canFirstTurnHu) {
-    gameState.players[dealer].score += dealerCheck.score;
-    gameState.gamePhase = 'WAITING';
-    alert(`【起手胡！】${gameState.players[dealer].name} 庄家14张直接胡牌！(${dealerCheck.type}) 得 ${dealerCheck.score} 分！`);
+    // 起手胡也必须走统一结算流程：生成摊牌与计分数据，并显示“下一局”。
+    // 旧逻辑只弹窗后切到 WAITING，页面因此没有任何可渲染内容，牌局会卡在空桌。
+    finalizeHu(dealer, dealerCheck, true, -1, dealerHand[dealerHand.length - 1]);
     return;
   }
   // 闲家(NPC)13张：检查起手报听
