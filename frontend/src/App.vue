@@ -883,9 +883,11 @@ const actionState = reactive({
   canChi: false, chiCombinations: [], canPeng: false, canGang: false, canHu: false,
   canTing: false,
 });
-// 开杠后锁定当时的听牌集合；非空时只能摸什么打什么，且不能再吃、碰、普通杠。
-let singleGangLocks = [null, null, null, null];
+// 报听或开杠后锁定当时的听牌集合；非空时只能摸什么打什么，且不能再吃、碰、普通杠。
+let singleHandLocks = [null, null, null, null];
 let singleForcedDiscardTiles = [null, null, null, null];
+// 吃碰后尚未出牌时，胡牌仍来自他人的弃牌，按抓炮资格与付款来源复核。
+let singleClaimedDiscards = [null, null, null, null];
 let singleGangFlowerPlayer = -1;
 let singleConsecutiveGangCount = [0, 0, 0, 0];
 
@@ -900,7 +902,7 @@ const clearActionState = () => {
   actionState.canHu = false;
   actionState.canTing = false;
 };
-const getSelfGangOptions = (playerIndex, hand) => singleGangLocks[playerIndex] ? [] : [
+const getSelfGangOptions = (playerIndex, hand) => singleHandLocks[playerIndex] ? [] : [
   ...RuleChecker.canBuGang(hand, gameState.exposed[playerIndex] || [], gameState.wangTile)
     .map(option => ({ ...option, type: 'bugang' })),
   ...RuleChecker.canAnGang(hand, gameState.wangTile, gameState.exposed[playerIndex] || [])
@@ -928,7 +930,7 @@ const tuoguanPlay = () => {
   const canDiscard = gameState.handTiles.length % 3 === 2 || gameState.handTiles.length % 3 === 0;
   if (canDiscard) {
     const strategy = new NpcStrategy(gameState.handTiles, gameState.wangTile, getMyExposed(), gameState.discards, gameState.deckRemaining);
-    const tile = singleGangLocks[0] && singleForcedDiscardTiles[0] != null
+    const tile = singleHandLocks[0] && singleForcedDiscardTiles[0] != null
       ? singleForcedDiscardTiles[0]
       : strategy.chooseDiscard();
     if (tile != null) {
@@ -1856,8 +1858,9 @@ const startRound = () => {
   actionState.canTing = false;
   singleInterceptQueue = [];
   singleInterceptFallback = null;
-  singleGangLocks = [null, null, null, null];
+  singleHandLocks = [null, null, null, null];
   singleForcedDiscardTiles = [null, null, null, null];
+  singleClaimedDiscards = [null, null, null, null];
   singleGangFlowerPlayer = -1;
   singleConsecutiveGangCount = [0, 0, 0, 0];
 
@@ -1940,8 +1943,12 @@ const startRound = () => {
   }
   // 闲家(NPC)13张：检查起手报听
   for (let p = 1; p <= 3; p++) {
-    const ftCheck = HuCalculator.checkFirstTurn(gameState.npcHands[p], gameState.wangTile, false);
-    if (ftCheck.canFirstTurnTing) {
+    if (p === dealer) continue;
+    const ftCheck = HuCalculator.checkFirstTurn(
+      gameState.npcHands[p], gameState.wangTile, false, gameState.diTile,
+    );
+    if (ftCheck.canFirstTurnTing && ftCheck.winningTiles?.length) {
+      singleHandLocks[p] = new Set(ftCheck.winningTiles);
       gameState.npcFirstTurnTing[p] = true;
       console.log(`【起手报听】${gameState.players[p].name} 起手听牌！`);
     }
@@ -2002,6 +2009,7 @@ const startSingleGangReplacement = (playerIndex, gangType) => {
   gameState.deckRemaining--;
   animateDice([d1, d2], attempts, () => {
     if (gameState.gamePhase !== 'PLAYING') return;
+    singleClaimedDiscards[playerIndex] = null;
     if (playerIndex === 0) {
       gameState.handTiles.push(replacementTile);
       singleForcedDiscardTiles[playerIndex] = replacementTile;
@@ -2026,15 +2034,16 @@ const drawTile = (playerIndex) => {
   }
   const newTile = physicalDraw();
   if (newTile == null) { finishSingleDrawRound(); return; }
+  singleClaimedDiscards[playerIndex] = null;
   if (playerIndex === 0) {
     clearActionState();
     gameState.handTiles.push(newTile);
-    if (singleGangLocks[playerIndex]) singleForcedDiscardTiles[playerIndex] = newTile;
+    if (singleHandLocks[playerIndex]) singleForcedDiscardTiles[playerIndex] = newTile;
     actionState.canGang = canSelfGang(0, gameState.handTiles);
     actionState.canHu = checkSinglePlayerHu(0, gameState.handTiles, { winningTile: newTile }).canHu;
   } else {
     gameState.npcHands[playerIndex].push(newTile);
-    if (singleGangLocks[playerIndex]) singleForcedDiscardTiles[playerIndex] = newTile;
+    if (singleHandLocks[playerIndex]) singleForcedDiscardTiles[playerIndex] = newTile;
     gameState.npcTileCounts[playerIndex] = gameState.npcHands[playerIndex].length;
     const delay = gameMode.value === 'spectate' ? 300 : 1000;
     setTimeout(() => npcPlayPhase(playerIndex), delay);
@@ -2061,7 +2070,7 @@ const checkSinglePlayerHu = (playerIndex, tiles, extraOptions = {}) => {
     { exposedGroups: gameState.exposed[playerIndex] || [], ...extraOptions },
   );
   if (!result.canHu) return result;
-  const lock = singleGangLocks[playerIndex];
+  const lock = singleHandLocks[playerIndex];
   const winningTile = extraOptions.winningTile
     ?? singleForcedDiscardTiles[playerIndex]
     ?? tiles[tiles.length - 1];
@@ -2069,7 +2078,7 @@ const checkSinglePlayerHu = (playerIndex, tiles, extraOptions = {}) => {
 };
 
 const lockSingleGangShape = (playerIndex, hand) => {
-  singleGangLocks[playerIndex] = new Set(RuleChecker.getTingTiles(
+  singleHandLocks[playerIndex] = new Set(RuleChecker.getTingTiles(
     hand,
     gameState.wangTile,
     gameState.exposed[playerIndex] || [],
@@ -2194,11 +2203,12 @@ const onTouchEnd = (index, e) => {
 const playTile = (index) => {
   const val = gameState.handTiles[index];
   if (gameMode.value !== 'multi'
-    && !canDiscardLockedTile(singleGangLocks[0], singleForcedDiscardTiles[0], val)) {
-    alert('开杠后牌型已锁定，必须摸什么打什么。');
+    && !canDiscardLockedTile(singleHandLocks[0], singleForcedDiscardTiles[0], val)) {
+    alert('报听或开杠后牌型已锁定，必须摸什么打什么。');
     return;
   }
   singleForcedDiscardTiles[0] = null;
+  singleClaimedDiscards[0] = null;
   if (singleGangFlowerPlayer === 0) {
     singleGangFlowerPlayer = -1;
     singleConsecutiveGangCount[0] = 0;
@@ -2269,9 +2279,14 @@ const npcPlayPhase = (playerIndex) => {
   let hand = gameState.npcHands[playerIndex];
   if (gameState.gamePhase !== 'PLAYING' || gameState.currentPlayerIndex !== playerIndex || !hand.length) return;
   if (hand.length % 3 === 2) {
-    const huResult = checkSinglePlayerHu(playerIndex, hand);
-    if (huResult.canHu) {
-      finalizeHu(playerIndex, huResult, true, -1, hand[hand.length - 1]);
+    const claimedDiscard = singleClaimedDiscards[playerIndex];
+    const huResult = checkSinglePlayerHu(playerIndex, hand, {
+      allowEarthHu: !claimedDiscard,
+      winningTile: claimedDiscard?.tile,
+    });
+    if (huResult.canHu && (!claimedDiscard || huResult.canCatchCannon)) {
+      finalizeHu(playerIndex, huResult, !claimedDiscard,
+        claimedDiscard?.fromPlayer ?? -1, claimedDiscard?.tile ?? hand[hand.length - 1]);
       return;
     }
     const gangOption = getSelfGangOptions(playerIndex, hand)[0];
@@ -2286,10 +2301,11 @@ const npcPlayPhase = (playerIndex) => {
     gameState.deckRemaining,
     { difficulty: singleDifficulty.value },
   );
-  let tileToPlay = singleGangLocks[playerIndex] && singleForcedDiscardTiles[playerIndex] != null
+  let tileToPlay = singleHandLocks[playerIndex] && singleForcedDiscardTiles[playerIndex] != null
     ? singleForcedDiscardTiles[playerIndex]
     : strategy.chooseDiscard();
   singleForcedDiscardTiles[playerIndex] = null;
+  singleClaimedDiscards[playerIndex] = null;
   if (singleGangFlowerPlayer === playerIndex) {
     singleGangFlowerPlayer = -1;
     singleConsecutiveGangCount[playerIndex] = 0;
@@ -2323,9 +2339,9 @@ const handleTileDiscarded = (sourceIndex, targetTile) => {
     let hand = (p === 0) ? gameState.handTiles : gameState.npcHands[p];
 
     const huCheck = checkSinglePlayerHu(p, [...hand, targetTile], { allowEarthHu: false });
-	    // 有癞子不能抓炮，只有 canCatchCannon 的玩家才能拦截别人打出的牌
-    const locked = !!singleGangLocks[p];
-    const canHu = huCheck.canHu && (huCheck.canCatchCannon || locked || gameState.npcFirstTurnTing[p]);
+    // 报听/开杠后可胡原听口；未锁定时仍须满足 canCatchCannon。
+    const locked = !!singleHandLocks[p];
+    const canHu = huCheck.canHu && (huCheck.canCatchCannon || locked);
     const canGang = !locked && RuleChecker.canMingGang(hand, targetTile, gameState.wangTile, gameState.exposed[p] || []);
     const canPeng = !locked && RuleChecker.canPeng(hand, targetTile);
     let chiCombinations = [];
@@ -2410,6 +2426,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
        for(let i=0; i<2; i++) hand.splice(hand.indexOf(targetTile), 1);
        gameState.discards.pop();
        gameState.exposed[npcIndex].push({ type: 'peng', tiles: [targetTile, targetTile, targetTile] });
+       singleClaimedDiscards[npcIndex] = { tile: targetTile, fromPlayer: discarderIndex };
        gameState.npcTileCounts[npcIndex] = hand.length;
        gameState.currentPlayerIndex = npcIndex;
        singleInterceptQueue = [];
@@ -2427,6 +2444,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
        combo.forEach(t => hand.splice(hand.indexOf(t), 1));
        gameState.discards.pop();
        gameState.exposed[npcIndex].push({ type: 'chi', tiles: [combo[0], targetTile, combo[1]].sort((a,b)=>a-b) });
+       singleClaimedDiscards[npcIndex] = { tile: targetTile, fromPlayer: discarderIndex };
        gameState.npcTileCounts[npcIndex] = hand.length;
        gameState.currentPlayerIndex = npcIndex;
        singleInterceptQueue = [];
@@ -2439,6 +2457,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
 const handlePeng = () => {
   if (!actionState.canPeng) return;
   const target = actionState.targetTile;
+  const sourceIndex = actionState.sourceIndex;
   clearActionState();
   if (gameMode.value === 'multi') {
     multiAction('peng');
@@ -2451,6 +2470,7 @@ const handlePeng = () => {
   }
   gameState.discards.pop();
   gameState.exposed[0].push({ type: 'peng', tiles: [target, target, target] });
+  singleClaimedDiscards[0] = { tile: target, fromPlayer: sourceIndex };
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
@@ -2475,7 +2495,7 @@ const handleTing = () => {
     actionState.canTing = false;
     return;
   }
-  singleGangLocks[0] = new Set(winningTiles);
+  singleHandLocks[0] = new Set(winningTiles);
   gameState.npcFirstTurnTing[0] = true;
   actionState.canTing = false;
   alert(`报听成功，可胡：${winningTiles.map(tile => `${Math.floor(tile / 10) === 1 ? '万' : Math.floor(tile / 10) === 2 ? '筒' : '条'}${tile % 10}`).join('、')}`);
@@ -2490,6 +2510,7 @@ const handleChi = () => {
 const handleChiWithCombo = (combo) => {
   if (!actionState.canChi || !combo) return;
   const target = actionState.targetTile;
+  const sourceIndex = actionState.sourceIndex;
   clearActionState();
   if (gameMode.value === 'multi') {
     multiAction('chi', combo);
@@ -2502,6 +2523,7 @@ const handleChiWithCombo = (combo) => {
   });
   gameState.discards.pop();
   gameState.exposed[0].push({ type: 'chi', tiles: [combo[0], target, combo[1]].sort((a,b)=>a-b) });
+  singleClaimedDiscards[0] = { tile: target, fromPlayer: sourceIndex };
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
@@ -2630,11 +2652,13 @@ const zhaNiao = (winnerIndex) => {
 
 // 执行玩家胡牌结算
 const executePlayerHu = (handToCheck, isSelfDraw, discarderIndex = -1) => {
-  const isFirst = gameState.deckRemaining >= 54;
+  const claimedDiscard = singleClaimedDiscards[0];
+  const isFirst = !claimedDiscard && gameState.deckRemaining >= 54;
   const result = checkSinglePlayerHu(0, handToCheck, {
     isFirstTurn: isFirst,
     isDealer: gameState.dealerIndex === 0,
     allowEarthHu: isSelfDraw,
+    winningTile: claimedDiscard?.tile,
   });
 
   if (!result.canHu || (!isSelfDraw && !result.canCatchCannon)) {
@@ -2648,7 +2672,7 @@ const executePlayerHu = (handToCheck, isSelfDraw, discarderIndex = -1) => {
     return;
   }
 
-  const winTile = handToCheck[handToCheck.length - 1];
+  const winTile = claimedDiscard?.tile ?? handToCheck[handToCheck.length - 1];
   finalizeHu(0, result, isSelfDraw, discarderIndex, winTile);
   return true;
 };
@@ -2762,10 +2786,11 @@ const handleHu = () => {
   }
 
   let handToCheck = [...gameState.handTiles];
-  // 14/11/8/5/2 张的自己回合属于自摸复核；不能让残留的响应目标牌被重复加入。
-  const isSelfDraw = isMyTurn() && gameState.handTiles.length % 3 === 2;
-  const discarderIndex = !isSelfDraw ? actionState.sourceIndex : -1;
-  if (!isSelfDraw && actionState.isWaiting && actionState.targetTile != null) {
+  // 吃碰后手牌同样是 11/8/5/2 张；仅凭张数不能判定自摸。
+  const claimedDiscard = singleClaimedDiscards[0];
+  const isSelfDraw = !claimedDiscard && isMyTurn() && gameState.handTiles.length % 3 === 2;
+  const discarderIndex = !isSelfDraw ? claimedDiscard?.fromPlayer ?? actionState.sourceIndex : -1;
+  if (!isSelfDraw && !claimedDiscard && actionState.isWaiting && actionState.targetTile != null) {
     handToCheck.push(actionState.targetTile);
   }
 

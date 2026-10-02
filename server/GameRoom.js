@@ -37,6 +37,7 @@ export class GameRoom {
     this.tingLocks = [null, null, null, null];
     this.gangLocks = [null, null, null, null];
     this.lastDrawnTiles = [null, null, null, null];
+    this.claimedDiscards = [null, null, null, null];
     this.draggedEarthHu = [false, false, false, false];
     this.consecutiveGangCount = [0, 0, 0, 0];
     this.winContext = null;
@@ -160,6 +161,7 @@ export class GameRoom {
     this.tingLocks = [null, null, null, null];
     this.gangLocks = [null, null, null, null];
     this.lastDrawnTiles = [null, null, null, null];
+    this.claimedDiscards = [null, null, null, null];
     this.draggedEarthHu = [false, false, false, false];
     this.consecutiveGangCount = [0, 0, 0, 0];
     this.winContext = null;
@@ -265,6 +267,7 @@ export class GameRoom {
     hand.splice(idx, 1); // 不排序，保持新牌在最右侧
     this.firstTurnOpportunity[playerIndex] = false;
     this.lastDrawnTiles[playerIndex] = null;
+    this.claimedDiscards[playerIndex] = null;
     this.discards.push({ value: tile, from: playerIndex });
     this.lastDiscard = { tile, fromPlayer: playerIndex };
     console.log(`[服务器] 玩家${playerIndex} 打出 ${tile}, 弃牌池共 ${this.discards.length} 张`);
@@ -285,6 +288,7 @@ export class GameRoom {
     const tile = this.physicalDraw();
     this.hands[playerIndex].push(tile); // 不排序，保留玩家自定义顺序
     this.lastDrawnTiles[playerIndex] = tile;
+    this.claimedDiscards[playerIndex] = null;
     this.sendTo(playerIndex, { type: 'drew_tile', tile });
     this.broadcastPublic();
 
@@ -340,9 +344,11 @@ export class GameRoom {
           return;
         }
         const isRobGangHu = !!pa?.robGang;
-        const isDiscardHu = !!(pa && this.lastDiscard && !isRobGangHu);
-        const externalTile = isRobGangHu ? pa.robGang.tile : this.lastDiscard?.tile;
-        const handToCheck = (isDiscardHu || isRobGangHu)
+        const claimedDiscard = !pa ? this.claimedDiscards[playerIndex] : null;
+        const isDiscardHu = !!((pa && this.lastDiscard && !isRobGangHu) || claimedDiscard);
+        const externalTile = isRobGangHu ? pa.robGang.tile : (claimedDiscard || this.lastDiscard)?.tile;
+        // 吃碰的牌已经进入副露，不能再加进手牌，也不能据此按自摸结算。
+        const handToCheck = ((isDiscardHu && !claimedDiscard) || isRobGangHu)
           ? [...this.hands[playerIndex], externalTile]
           : [...this.hands[playerIndex]];
         let huCheck = this.checkPlayerHu(playerIndex, handToCheck, {
@@ -361,7 +367,7 @@ export class GameRoom {
         } else if (huCheck.canDrag && combo === 'dihu_direct') {
           huCheck = { ...huCheck, type: '地胡', score: 6, canDrag: false };
         }
-        const wasPromptedForHu = !(isDiscardHu || isRobGangHu) || pa.actions.hu.includes(playerIndex);
+        const wasPromptedForHu = !!claimedDiscard || !(isDiscardHu || isRobGangHu) || pa.actions.hu.includes(playerIndex);
         const legalHu = huCheck.canHu && wasPromptedForHu && (isRobGangHu || !isDiscardHu || huCheck.canCatchCannon);
         if (!legalHu) {
           this.applyZhaHu(playerIndex);
@@ -371,7 +377,7 @@ export class GameRoom {
         this.winContext = isRobGangHu
           ? { type: 'robGang', payer: pa.robGang.playerIndex }
           : isDiscardHu
-            ? { type: 'discard', payer: this.lastDiscard.fromPlayer }
+            ? { type: 'discard', payer: (claimedDiscard || this.lastDiscard).fromPlayer }
             : { type: 'selfDraw' };
 
         this.winTile = (isDiscardHu || isRobGangHu)
@@ -690,6 +696,9 @@ export class GameRoom {
     for (let i = 0; i < 2; i++) hand.splice(hand.indexOf(tile), 1);
     this.discards.pop();
     this.exposed[playerIndex].push({ type: 'peng', tiles: [tile, tile, tile] });
+    this.claimedDiscards[playerIndex] = { tile, fromPlayer: this.lastDiscard.fromPlayer };
+    this.lastDrawnTiles[playerIndex] = null;
+    this.firstTurnOpportunity[playerIndex] = false;
     this.currentPlayerIndex = playerIndex;
     this.broadcastPublic();
     // 通知碰牌玩家出牌
@@ -858,6 +867,9 @@ export class GameRoom {
     this.discards.pop();
     const chiTiles = [combo[0], tile, combo[1]].sort((a, b) => a - b);
     this.exposed[playerIndex].push({ type: 'chi', tiles: chiTiles });
+    this.claimedDiscards[playerIndex] = { tile, fromPlayer: this.lastDiscard.fromPlayer };
+    this.lastDrawnTiles[playerIndex] = null;
+    this.firstTurnOpportunity[playerIndex] = false;
     this.currentPlayerIndex = playerIndex;
     this.broadcastPublic();
     // 通知吃牌玩家出牌
@@ -880,6 +892,7 @@ export class GameRoom {
     if (!this.firstTurnTing[cp]) this.firstTurnOpportunity[cp] = false;
     this.hands[cp].push(tile); // 不排序，新牌留在最右侧
     this.lastDrawnTiles[cp] = tile;
+    this.claimedDiscards[cp] = null;
     this.sendTo(cp, { type: 'drew_tile', tile });
     const firstResult = this.checkPlayerHu(cp, this.hands[cp], {
       firstTurn: this.firstTurnOpportunity[cp],
