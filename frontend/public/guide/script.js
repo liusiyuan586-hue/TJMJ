@@ -164,7 +164,7 @@ if ('IntersectionObserver' in window) {
       observer.unobserve(entry.target);
     }
   }, { threshold: .065, rootMargin: '0px 0px 10% 0px' });
-  document.querySelectorAll('.reveal, .reveal-phrase').forEach(node => observer.observe(node));
+  document.querySelectorAll('.reveal').forEach(node => observer.observe(node));
   document.documentElement.classList.add('enhanced');
 }
 

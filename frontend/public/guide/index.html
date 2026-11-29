@@ -3,15 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#132e25">
+  <meta name="theme-color" content="#f6f2e8">
   <title>桃江麻将｜翻地、定王与扎鸟图解</title>
   <meta name="description" content="一份桃江麻将交互图解。认识万、筒、条，动手翻地定王，走过一局流程，看看扎鸟怎样改变计分。">
   <meta property="og:type" content="website">
   <meta property="og:title" content="桃江麻将｜一张地牌，定一局的王">
   <meta property="og:description" content="从三门花色到扎鸟计分，用牌例读懂桃江麻将。">
-  <meta property="og:image" content="assets/mahjong-table.webp">
+  <meta property="og:image" content="assets/mahjong-editorial.webp">
   <link rel="icon" type="image/png" href="assets/tiles/wan-1.png">
-  <link rel="preload" as="image" href="assets/mahjong-table.webp">
   <link rel="stylesheet" href="styles.css">
   <script src="script.js" defer></script>
 </head>
@@ -51,13 +50,17 @@
   </dialog>
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
-      <img class="hero-image" src="assets/mahjong-table.webp" width="1672" height="941" alt="" fetchpriority="high">
-      <div class="container hero-content">
-        <p class="hero-kicker"><span></span>湖南桃江 · 地方麻将图解</p>
-        <h1 id="hero-title">桃江麻将<span aria-hidden="true">。</span></h1>
-        <p class="hero-lead">一张地牌，定一局的王。</p>
-        <p class="hero-description">从万、筒、条认起，翻开一张地牌，再看胡牌之后怎么扎鸟算分。</p>
-        <a class="button button-gold" href="#wang"><span class="button-tile" aria-hidden="true">王</span>动手翻一张地牌</a>
+      <div class="container hero-grid">
+        <div class="hero-content">
+          <p class="hero-kicker">湖南桃江 · 地方麻将图解</p>
+          <h1 id="hero-title"><span>桃江</span><span>麻将</span></h1>
+          <p class="hero-lead">一张地牌，定一局的王。</p>
+          <p class="hero-description">从万、筒、条认起，翻开一张地牌，再看胡牌之后怎么扎鸟算分。</p>
+          <a class="button button-primary" href="#wang">动手翻一张地牌</a>
+        </div>
+        <div class="hero-art">
+          <img class="hero-image" src="assets/mahjong-editorial.webp" width="1536" height="1024" alt="深绿色桌面上的象牙色麻将牌与骰子" fetchpriority="high">
+        </div>
       </div>
     </section>
 
@@ -98,12 +101,6 @@
         </div>
       </div>
     </section>
-
-    <div class="reading-pause" id="reading-pause">
-      <div class="container">
-        <p class="reveal-phrase"><span>先翻一张地，</span><br><span>再找同花色</span><span>的下一点。</span></p>
-      </div>
-    </div>
 
     <section class="panel wang-section" id="wang" aria-labelledby="wang-title">
       <div class="container wang-grid">
