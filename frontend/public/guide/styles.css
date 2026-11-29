@@ -94,7 +94,7 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .hero-art::after {
   content: ""; position: absolute; inset: .75rem; border: 1px solid #ffedc151; pointer-events: none;
 }
-.hero-image { width: 100%; height: 100%; object-fit: cover; object-position: 50% 55%; }
+.hero-image { width: 100%; height: 100%; object-fit: cover; object-position: right center; }
 .hero-kicker { display: flex; align-items: center; gap: .75rem; font-size: .875rem; color: var(--red); letter-spacing: .15em; font-weight: 700; }
 .hero-kicker::before { content: ""; flex: 0 0 1.375rem; height: 1px; background: currentColor; }
 .hero h1 { margin-block: .7rem 1rem; font-size: clamp(4.5rem, 9vw, 8.125rem); line-height: 1.04; letter-spacing: .015em; }
