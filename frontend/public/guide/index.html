@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132e25">
+  <title>桃江麻将｜翻地、定王与扎鸟图解</title>
+  <meta name="description" content="一份桃江麻将交互图解。认识万、筒、条，动手翻地定王，走过一局流程，看看扎鸟怎样改变计分。">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="桃江麻将｜一张地牌，定一局的王">
+  <meta property="og:description" content="从三门花色到扎鸟计分，用牌例读懂桃江麻将。">
+  <meta property="og:image" content="assets/mahjong-table.webp">
+  <link rel="icon" type="image/png" href="assets/tiles/wan-1.png">
+  <link rel="preload" as="image" href="assets/mahjong-table.webp">
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <header class="site-header">
+    <div class="nav-shell">
+      <a href="#top" class="brand" aria-label="桃江麻将首页">
+        <span class="brand-mark" aria-hidden="true">桃</span>
+        <span>桃江麻将</span>
+      </a>
+      <nav class="desktop-nav" aria-label="页面章节">
+        <a href="#tiles">认牌</a>
+        <a href="#wang">翻地定王</a>
+        <a href="#round">一局流程</a>
+        <a href="#scoring">扎鸟与计分</a>
+      </nav>
+      <a class="nav-download" href="rules-v1.md" download="桃江麻将完整规则说明-v1.0.md">完整规则</a>
+      <button type="button" class="menu-toggle" aria-label="打开菜单" aria-controls="mobile-menu" aria-expanded="false">
+        <span></span><span></span>
+      </button>
+      <div class="reading-track" aria-hidden="true"><span id="reading-progress"></span></div>
+    </div>
+  </header>
+  <dialog class="mobile-menu" id="mobile-menu" aria-label="页面章节">
+    <div class="mobile-menu-head">
+      <span class="brand"><span class="brand-mark" aria-hidden="true">桃</span>桃江麻将</span>
+      <form method="dialog"><button class="close-menu" aria-label="关闭菜单">×</button></form>
+    </div>
+    <nav aria-label="移动端章节">
+      <a href="#tiles">认牌</a>
+        <a href="#wang">翻地定王</a>
+        <a href="#round">一局流程</a>
+        <a href="#scoring">扎鸟与计分</a>
+      <a href="rules-v1.md" download="桃江麻将完整规则说明-v1.0.md">下载完整规则</a>
+    </nav>
+  </dialog>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <img class="hero-image" src="assets/mahjong-table.webp" width="1672" height="941" alt="" fetchpriority="high">
+      <div class="container hero-content">
+        <p class="hero-kicker"><span></span>湖南桃江 · 地方麻将图解</p>
+        <h1 id="hero-title">桃江麻将<span aria-hidden="true">。</span></h1>
+        <p class="hero-lead">一张地牌，定一局的王。</p>
+        <p class="hero-description">从万、筒、条认起，翻开一张地牌，再看胡牌之后怎么扎鸟算分。</p>
+        <a class="button button-gold" href="#wang"><span class="button-tile" aria-hidden="true">王</span>动手翻一张地牌</a>
+      </div>
+    </section>
+
+    <div class="facts" aria-label="牌桌概况">
+      <dl class="container facts-grid">
+        <div><dt>4<small> 人</small></dt><dd>围坐一桌</dd></div>
+        <div><dt>108<small> 张</small></dt><dd>整副牌</dd></div>
+        <div><dt>3<small> 门</small></dt><dd>万、筒、条</dd></div>
+      </dl>
+    </div>
+
+    <section class="panel suits-section" id="tiles" aria-labelledby="tiles-title">
+      <div class="container">
+        <div class="section-heading reveal">
+          <div><p class="section-tag">认牌</p><h2 id="tiles-title">一副牌，三门花色</h2></div>
+          <p>每门花色从一到九，每种牌各四张。切换花色，看看图案怎么认。</p>
+        </div>
+        <div class="suit-board reveal">
+          <div class="suit-toolbar">
+            <div class="segments" role="group" aria-label="展示哪门花色" id="suit-picker">
+              <button type="button" data-value="wan" aria-pressed="true">万子</button>
+              <button type="button" data-value="tong" aria-pressed="false">筒子</button>
+              <button type="button" data-value="tiao" aria-pressed="false">条子</button>
+            </div>
+            <p id="suit-caption" aria-live="polite">看牌面上的汉字数目。</p>
+          </div>
+          <ul class="suit-tiles" id="suit-tiles" aria-label="万子牌面">
+            <li><span class="tile"><img alt="一万" width="84" height="96" src="assets/tiles/wan-1.png" loading="lazy"></span><span>一万</span></li>
+            <li><span class="tile"><img alt="二万" width="84" height="96" src="assets/tiles/wan-2.png" loading="lazy"></span><span>二万</span></li>
+            <li><span class="tile"><img alt="三万" width="84" height="96" src="assets/tiles/wan-3.png" loading="lazy"></span><span>三万</span></li>
+            <li><span class="tile"><img alt="四万" width="84" height="96" src="assets/tiles/wan-4.png" loading="lazy"></span><span>四万</span></li>
+            <li><span class="tile"><img alt="五万" width="84" height="96" src="assets/tiles/wan-5.png" loading="lazy"></span><span>五万</span></li>
+            <li><span class="tile"><img alt="六万" width="84" height="96" src="assets/tiles/wan-6.png" loading="lazy"></span><span>六万</span></li>
+            <li><span class="tile"><img alt="七万" width="84" height="96" src="assets/tiles/wan-7.png" loading="lazy"></span><span>七万</span></li>
+            <li><span class="tile"><img alt="八万" width="84" height="96" src="assets/tiles/wan-8.png" loading="lazy"></span><span>八万</span></li>
+            <li><span class="tile"><img alt="九万" width="84" height="96" src="assets/tiles/wan-9.png" loading="lazy"></span><span>九万</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <div class="reading-pause" id="reading-pause">
+      <div class="container">
+        <p class="reveal-phrase"><span>先翻一张地，</span><br><span>再找同花色</span><span>的下一点。</span></p>
+      </div>
+    </div>
+
+    <section class="panel wang-section" id="wang" aria-labelledby="wang-title">
+      <div class="container wang-grid">
+        <div class="wang-copy reveal">
+          <p class="section-tag">翻地定王</p>
+          <h2 id="wang-title">翻到九万，<br>为什么一万是王？</h2>
+          <p>开局翻开一张<strong>地牌</strong>。同花色的下一点是<strong>王</strong>，到了九便从一重新数。</p>
+          <dl class="wang-uses">
+            <div><dt>胡牌</dt><dd>王可照原牌使用，也可代替所需的牌。</dd></div>
+            <div><dt>吃、碰、杠</dt><dd>王只能照原牌使用。</dd></div>
+          </dl>
+        </div>
+        <div class="wang-demo reveal" aria-label="定王牌例">
+          <div class="matchup">
+            <div class="matchup-side"><span class="matchup-label">地牌</span><span class="tile tile-large" id="earth-tile"><img id="earth-image" src="assets/tiles/wan-9.png" width="84" height="96" alt="九万"></span><strong id="earth-name">九万</strong></div>
+            <div class="formula-connector"><span></span><b id="rank-rule">九回到一</b><span></span></div>
+            <div class="matchup-side"><span class="matchup-label king-label">王牌</span><span class="tile tile-large" id="king-tile"><img id="king-image" src="assets/tiles/wan-1.png" width="84" height="96" alt="一万"></span><strong id="king-name">一万</strong></div>
+          </div>
+          <div class="demo-controls">
+            <div class="control-row">
+              <span class="control-label" id="earth-suit-label">选花色</span>
+              <div id="earth-suit" class="segments" role="group" aria-labelledby="earth-suit-label">
+                <button type="button" data-value="wan" aria-pressed="true">万</button>
+                <button type="button" data-value="tong" aria-pressed="false">筒</button>
+                <button type="button" data-value="tiao" aria-pressed="false">条</button>
+              </div>
+            </div>
+            <div class="control-row">
+              <span class="control-label" id="earth-rank-label">选点数</span>
+              <div id="earth-rank" class="rank-picker" role="group" aria-labelledby="earth-rank-label">
+                <button type="button" data-value="1" aria-label="地牌点数1" aria-pressed="false">1</button>
+              <button type="button" data-value="2" aria-label="地牌点数2" aria-pressed="false">2</button>
+              <button type="button" data-value="3" aria-label="地牌点数3" aria-pressed="false">3</button>
+              <button type="button" data-value="4" aria-label="地牌点数4" aria-pressed="false">4</button>
+              <button type="button" data-value="5" aria-label="地牌点数5" aria-pressed="false">5</button>
+              <button type="button" data-value="6" aria-label="地牌点数6" aria-pressed="false">6</button>
+              <button type="button" data-value="7" aria-label="地牌点数7" aria-pressed="false">7</button>
+              <button type="button" data-value="8" aria-label="地牌点数8" aria-pressed="false">8</button>
+              <button type="button" data-value="9" aria-label="地牌点数9" aria-pressed="true">9</button>
+              </div>
+            </div>
+          </div>
+          <p class="matchup-caption" id="wang-result" aria-live="polite" aria-atomic="true">翻到九万，本局四张一万都是王。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel round-section" id="round" aria-labelledby="round-title">
+      <div class="container">
+        <div class="section-heading reveal">
+          <div><p class="section-tag">一局流程</p><h2 id="round-title">从发牌到结算</h2></div>
+          <p>点开任一阶段，看看牌桌上接下来会发生什么。</p>
+        </div>
+        <div class="round-grid reveal">
+          <div class="round-image">
+            <img src="assets/tile-wall.webp" alt="深绿色牌桌上排成双层的麻将牌墙" width="1024" height="1536" loading="lazy">
+          </div>
+          <div class="flow">
+            <div class="flow-tabs" id="round-tabs" role="tablist" aria-label="牌局阶段">
+              <button type="button" id="tab-start" role="tab" aria-selected="true" aria-controls="step-start" tabindex="0">开局</button>
+              <button type="button" id="tab-draw" role="tab" aria-selected="false" aria-controls="step-draw" tabindex="-1">摸打</button>
+              <button type="button" id="tab-reply" role="tab" aria-selected="false" aria-controls="step-reply" tabindex="-1">响应</button>
+              <button type="button" id="tab-end" role="tab" aria-selected="false" aria-controls="step-end" tabindex="-1">结算</button>
+            </div>
+            <div class="flow-body">
+              <article id="step-start" role="tabpanel" aria-labelledby="tab-start" tabindex="0">
+                <p class="flow-heading">掷骰，发牌，翻地</p>
+                <p>庄家掷骰确定从哪里取牌，再翻地定王。发完牌，庄家有十四张，闲家各十三张。庄家先行动。</p>
+                <div class="flow-note"><b>庄家 14 张</b><b>闲家各 13 张</b></div>
+              </article>
+              <article id="step-draw" role="tabpanel" aria-labelledby="tab-draw" tabindex="0" hidden>
+                <p class="flow-heading">摸一张，再决定打哪张</p>
+                <p>庄家首轮后，通常轮到谁，谁先摸一张牌。能自摸就可胡，符合条件也可开杠，否则打一张出去。</p>
+                <div class="flow-note"><b>摸牌</b><b>判断胡或杠</b><b>出牌</b></div>
+              </article>
+              <article id="step-reply" role="tabpanel" aria-labelledby="tab-reply" tabindex="0" hidden>
+                <p class="flow-heading">同一张弃牌，胡牌优先</p>
+                <p>下家才能吃。遇到多家响应同一张弃牌，先看操作优先级，同级再按座次判断。无人响应时，由下家摸牌。</p>
+                <ol class="flow-note priority" aria-label="响应优先级从高到低"><li>胡</li><li>杠</li><li>碰</li><li>吃</li></ol>
+              </article>
+              <article id="step-end" role="tabpanel" aria-labelledby="tab-end" tabindex="0" hidden>
+                <p class="flow-heading">胡牌后，逐家算分</p>
+                <p>先看成立的牌型与倍率，再按自摸、抓炮等情况确定谁付分。开了扎鸟，就按鸟牌点数确定谁翻倍。</p>
+                <div class="flow-note"><b>认牌型</b><b>算倍率</b><b>确定支付</b></div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel score-section" id="scoring" aria-labelledby="scoring-title">
+      <div class="container">
+        <div class="section-heading reveal">
+          <div><p class="section-tag">扎鸟与计分</p><h2 id="scoring-title">翻到鸟牌，谁付双倍？</h2></div>
+          <p>以胡牌者的位置为参照。鸟牌只看点数，命中的输家应付分翻倍。</p>
+        </div>
+        <div class="score-board reveal">
+          <div class="bird-controls">
+            <span class="control-label" id="bird-rank-label">选鸟牌点数</span>
+            <div class="rank-picker" id="bird-rank" role="group" aria-labelledby="bird-rank-label">
+              <button type="button" data-value="1" aria-label="鸟牌点数1" aria-pressed="false">1</button>
+              <button type="button" data-value="2" aria-label="鸟牌点数2" aria-pressed="true">2</button>
+              <button type="button" data-value="3" aria-label="鸟牌点数3" aria-pressed="false">3</button>
+              <button type="button" data-value="4" aria-label="鸟牌点数4" aria-pressed="false">4</button>
+              <button type="button" data-value="5" aria-label="鸟牌点数5" aria-pressed="false">5</button>
+              <button type="button" data-value="6" aria-label="鸟牌点数6" aria-pressed="false">6</button>
+              <button type="button" data-value="7" aria-label="鸟牌点数7" aria-pressed="false">7</button>
+              <button type="button" data-value="8" aria-label="鸟牌点数8" aria-pressed="false">8</button>
+              <button type="button" data-value="9" aria-label="鸟牌点数9" aria-pressed="false">9</button>
+            </div>
+            <dl class="bird-key">
+              <div><dt>1、5、9</dt><dd>三家全中</dd></div>
+              <div><dt>2、6</dt><dd>下家中</dd></div>
+              <div><dt>3、7</dt><dd>对家中</dd></div>
+              <div><dt>4、8</dt><dd>上家中</dd></div>
+            </dl>
+          </div>
+          <div class="score-visual">
+            <p class="score-example">演示假设自摸，三家原本各付 16 分，翻一张鸟牌。</p>
+            <dl id="score-bars" class="score-bars">
+              <div data-seat="lower" class="hit"><dt>下家</dt><dd><span class="bar-track"><span class="bar-fill"></span></span><strong class="score-value">32</strong></dd></div>
+              <div data-seat="opposite"><dt>对家</dt><dd><span class="bar-track"><span class="bar-fill"></span></span><strong class="score-value">16</strong></dd></div>
+              <div data-seat="upper"><dt>上家</dt><dd><span class="bar-track"><span class="bar-fill"></span></span><strong class="score-value">16</strong></dd></div>
+            </dl>
+            <div class="score-total"><p id="bird-result" aria-live="polite" aria-atomic="true">翻到 2，下家中鸟。</p><span>赢家共收 <strong id="winner-score">64</strong> 分</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel terms-section" id="terms" aria-labelledby="terms-title">
+      <div class="container terms-grid">
+        <div class="reveal">
+          <p class="section-tag">常见术语</p>
+          <h2 id="terms-title">牌桌上常听到的词</h2>
+        </div>
+        <div class="term-list reveal">
+          <details><summary>什么是听牌？</summary><p>手牌已经接近成型，再来某一张就能胡。能让这副手牌胡牌的牌，叫胡张。</p></details>
+          <details><summary>自摸和抓炮怎么区分？</summary><p>自己从牌墙摸到胡张是自摸，普通自摸由其他三家分别付分。用别人打出的牌胡是抓炮，普通抓炮由出牌者付分。</p></details>
+          <details><summary>什么是硬庄？</summary><p>胡牌时没有用王代替其他牌，包括全无王、或王都按原牌使用的情形。具体特殊牌型按项目规则判定。</p></details>
+          <details><summary>哪些牌算副露？</summary><p>吃、碰和明杠会形成公开牌组。暗杠的牌面不公开，但也作为已完成的组合计入牌型。</p></details>
+          <details><summary>为什么开杠前要看听牌？</summary><p>按这套桃江麻将规则，开杠后仍须听牌。开杠还会锁定可胡的牌，之后通常摸什么打什么。</p></details>
+          <details><summary>所有桃江牌桌都用这套规则吗？</summary><p>这里按 TJMJ 项目规则 v1.0 图解。局数、是否允许一炮多响、杠后补牌数等，开局前可以按牌桌约定。</p></details>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <a href="#top" class="brand footer-brand"><span class="brand-mark" aria-hidden="true">桃</span>桃江麻将</a>
+        <p>依据 TJMJ 项目的《桃江麻将完整规则说明 v1.0》整理。</p>
+      </div>
+      <div class="footer-actions">
+        <a href="rules-v1.md" class="button button-gold" download="桃江麻将完整规则说明-v1.0.md">下载完整规则</a>
+        <a class="top-link" href="#top">回到页首</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
