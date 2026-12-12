@@ -11,11 +11,17 @@
     <div id="game-wrapper">
       <div class="mahjong-desk" :class="{ 'in-menu': isInMenu }">
 
-        <!-- 左上角刷新按钮（仅在游戏中显示） -->
-        <button class="refresh-btn" v-if="!isInMenu && gameMode === 'multi'" @click="safeRefresh" title="刷新房间">↻</button>
-        <span class="net-signal" v-if="!isInMenu && gameMode === 'multi' && netLatency.level > 0" :title="netLatency.ms + 'ms'">
-          <span v-for="n in 4" :key="n" class="net-bar" :class="{ active: netLatency.level >= n }"></span>
-        </span>
+        <div class="game-navigation" v-if="!isInMenu">
+          <button type="button" class="ctrl-btn game-back-btn" @click="exitGameToMenu" title="返回模式选择" aria-label="返回模式选择">
+            <span aria-hidden="true">←</span>
+          </button>
+          <template v-if="gameMode === 'multi'">
+            <button type="button" class="ctrl-btn refresh-btn" @click="safeRefresh" title="刷新房间" aria-label="刷新房间">↻</button>
+            <span class="net-signal" v-if="netLatency.level > 0" :title="netLatency.ms + 'ms'">
+              <span v-for="n in 4" :key="n" class="net-bar" :class="{ active: netLatency.level >= n }"></span>
+            </span>
+          </template>
+        </div>
 
         <!-- 控制按钮：游戏中显示全部 -->
         <div class="top-controls">
@@ -1522,6 +1528,16 @@ const leaveRoom = () => {
   url.searchParams.delete('auto_join');
   url.searchParams.delete('name');
   history.replaceState(null, '', url.toString());
+};
+
+const exitGameToMenu = () => {
+  gameState.gamePhase = 'WAITING';
+  gameState.showdownHands = null;
+  leaveRoom();
+  unlockOrientation();
+  exitFullscreen();
+  // 从模式选择重新启动，清除上局状态和仍在等待执行的 NPC 回合。
+  location.reload();
 };
 
 let _listenersSetup = false;
@@ -3249,25 +3265,12 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 /* ===== 顶部控制栏（BGM / 语音 / 聊天，在游戏区域内） ===== */
 .top-controls { position: absolute; top: 10px; right: 100px; z-index: 99999; display: flex; gap: 3px; }
 
-/* 左上角刷新按钮 */
-.refresh-btn { position: absolute; top: 8px; left: 12px; z-index: 99999; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #aaa; font-size: 18px; width: 32px; height: 32px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
-.refresh-btn:hover { background: rgba(0,0,0,0.6); color: #ffd700; border-color: #ffd700; }
-
-/* 网络信号 */
-.net-signal { position: absolute; top: 14px; left: 48px; z-index: 99999; display: flex; align-items: flex-end; gap: 2px; height: 18px; }
-.net-bar { width: 4px; border-radius: 1px; background: #333; transition: background 0.3s; }
-.net-bar:nth-child(1) { height: 5px; } .net-bar:nth-child(2) { height: 9px; }
-.net-bar:nth-child(3) { height: 13px; } .net-bar:nth-child(4) { height: 17px; }
-.net-bar.active { background: #4CAF50; }
-/* 首页：BGM按钮居中略偏左，不挡"桃"字 */
-.top-controls { position: absolute; top: 10px; right: 100px; z-index: 99999; display: flex; gap: 3px; }
-
-/* 左上角刷新按钮 */
-.refresh-btn { position: absolute; top: 8px; left: 12px; z-index: 99999; background: rgba(0,0,0,0.35); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; color: #aaa; font-size: 18px; width: 32px; height: 32px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
-.refresh-btn:hover { background: rgba(0,0,0,0.6); color: #ffd700; border-color: #ffd700; }
-
-/* 网络信号 */
-.net-signal { position: absolute; top: 14px; left: 48px; z-index: 99999; display: flex; align-items: flex-end; gap: 2px; height: 18px; }
+/* 左上角返回、刷新与网络信号 */
+.game-navigation { position: absolute; top: 10px; left: 12px; z-index: 99999; display: flex; align-items: center; gap: 6px; }
+.game-navigation .game-back-btn { font-size: 22px; }
+.game-navigation .refresh-btn { font-size: 18px; }
+.game-navigation .ctrl-btn:focus-visible { outline: 2px solid #edce87; outline-offset: 2px; }
+.net-signal { display: flex; align-items: flex-end; gap: 2px; height: 18px; }
 .net-bar { width: 4px; border-radius: 1px; background: #333; transition: background 0.3s; }
 .net-bar:nth-child(1) { height: 5px; } .net-bar:nth-child(2) { height: 9px; }
 .net-bar:nth-child(3) { height: 13px; } .net-bar:nth-child(4) { height: 17px; }
@@ -3354,10 +3357,10 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .active-glow { opacity: 1; background: rgba(19,69,48,.75); }
 .active-glow .avatar-img { border-color: #e8c675; box-shadow: 0 0 0 2px rgba(232,198,117,.18), 0 0 18px rgba(232,198,117,.55); }
 .score-up { color: #72d59c; } .score-down { color: #ff8176; }
-.round-badge, .ctrl-btn, .refresh-btn { background: rgba(5,20,15,.72); border: 1px solid rgba(226,190,121,.25); color: #e3c27b; backdrop-filter: blur(7px); }
+.round-badge, .ctrl-btn { background: rgba(5,20,15,.72); border: 1px solid rgba(226,190,121,.25); color: #e3c27b; backdrop-filter: blur(7px); }
 .round-badge { padding: 5px 12px; border-radius: 9px; letter-spacing: 1px; }
-.ctrl-btn, .refresh-btn { border-radius: 9px; min-height: 30px; }
-.ctrl-btn:hover, .refresh-btn:hover { background: rgba(35,82,61,.92); border-color: #d9b36c; color: #fff1c8; }
+.ctrl-btn { border-radius: 9px; }
+.ctrl-btn:hover { background: rgba(35,82,61,.92); border-color: #d9b36c; color: #fff1c8; }
 .dice-circle { border-color: rgba(226,190,121,.42); background: rgba(5,25,18,.66); box-shadow: inset 0 0 18px rgba(0,0,0,.28), 0 5px 18px rgba(0,0,0,.22); }
 .action-btn { border: 1px solid rgba(255,255,255,.1); background: rgba(12,29,23,.78); color: #65766e; box-shadow: 0 6px 14px rgba(0,0,0,.25); }
 .action-btn.active { background: linear-gradient(145deg, #d6a94f, #986a24); border-color: #f6dda4; box-shadow: 0 6px 18px rgba(193,139,44,.38); }
