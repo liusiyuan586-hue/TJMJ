@@ -4,15 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f6f2e8">
-  <title>桃江麻将｜翻地、定王与扎鸟图解</title>
+  <title>一席之间 · 桃江麻将｜地方麻将图解</title>
   <meta name="description" content="一份桃江麻将交互图解。认识万、筒、条，动手翻地定王，走过一局流程，看看扎鸟怎样改变计分。">
   <meta property="og:type" content="website">
   <meta property="og:title" content="桃江麻将｜一张地牌，定一局的王">
   <meta property="og:description" content="从三门花色到扎鸟计分，用牌例读懂桃江麻将。">
-  <meta property="og:image" content="assets/mahjong-table.webp">
+  <meta property="og:image" content="assets/river.webp">
   <link rel="icon" type="image/png" href="assets/tiles/wan-1.png">
-  <link rel="stylesheet" href="styles.css">
-  <script src="script.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=3">
+  <noscript><style>.flow-body [hidden]{display:block!important}.flow-tabs,.actions,.menu-toggle,#lookup,#shuffle,#draw{display:none}.nav-download{display:inline-flex;margin-left:auto}</style></noscript>
+  <script src="patterns.js?v=3" defer></script>
+  <script src="script.js?v=3" defer></script>
+  <script src="atlas.js?v=3" defer></script>
 </head>
 <body id="top">
   <a class="skip-link" href="#main">跳到主要内容</a>
@@ -26,9 +29,10 @@
         <a href="#tiles">认牌</a>
         <a href="#wang">翻地定王</a>
         <a href="#round">一局流程</a>
+        <a href="#patterns">特殊牌型</a>
         <a href="#scoring">扎鸟与计分</a>
       </nav>
-      <a class="nav-download" href="rules-v1.md" download="桃江麻将完整规则说明-v1.0.md">完整规则</a>
+      <a class="nav-download read-rules" href="rules-v1.md" target="_blank">完整规则</a>
       <button type="button" class="menu-toggle" aria-label="打开菜单" aria-controls="mobile-menu" aria-expanded="false">
         <span></span><span></span>
       </button>
@@ -44,22 +48,32 @@
       <a href="#tiles">认牌</a>
         <a href="#wang">翻地定王</a>
         <a href="#round">一局流程</a>
+        <a href="#patterns">特殊牌型</a>
         <a href="#scoring">扎鸟与计分</a>
-      <a href="rules-v1.md" download="桃江麻将完整规则说明-v1.0.md">下载完整规则</a>
+      <a href="rules-v1.md" class="read-rules" target="_blank">完整规则</a>
     </nav>
+  </dialog>
+  <dialog id="reader" aria-labelledby="reader-name">
+    <div class="reader-bar"><strong id="reader-name">完整规则 · v1.0</strong><a href="rules-v1.md" download="桃江麻将完整规则说明-v1.0.md">下载原文 ↓</a><form method="dialog"><button class="close-menu" aria-label="关闭规则">×</button></form></div>
+    <pre tabindex="0"></pre>
   </dialog>
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
       <div class="container hero-grid">
         <div class="hero-content">
           <p class="hero-kicker">湖南桃江 · 地方麻将图解</p>
-          <h1 id="hero-title"><span>桃江</span><span>麻将</span></h1>
+          <h1 id="hero-title"><span>桃江</span><span>麻将<i aria-hidden="true">桃江</i></span></h1>
           <p class="hero-lead">一张地牌，定一局的王。</p>
-          <p class="hero-description">从万、筒、条认起，翻开一张地牌，再看胡牌之后怎么扎鸟算分。</p>
-          <a class="button button-primary" href="#wang">动手翻一张地牌</a>
+          <p class="hero-description">从万、筒、条认起，翻开一张地牌，<br>再看胡牌之后怎么扎鸟算分。</p>
+          <a class="button button-primary" href="#wang">动手翻一张地牌 <span aria-hidden="true">⟶</span></a>
         </div>
-        <div class="hero-art">
-          <img class="hero-image" src="assets/mahjong-table.webp" width="1672" height="941" alt="暖光下的万、筒、条麻将牌和深绿色牌桌" fetchpriority="high">
+      </div>
+      <div class="hero-art">
+        <img class="hero-image" src="assets/river.webp" srcset="assets/river-small.webp 1100w, assets/river.webp 1983w" sizes="(max-width: 688px) 165vw, 100vw" alt="山水薄雾前，圆木托盘上摆着万、筒、条三门麻将牌" fetchpriority="high">
+        <div class="drift" aria-hidden="true">
+          <span class="tile"><img src="assets/tiles/tiao-6.png" alt=""></span>
+          <span class="tile"><img src="assets/tiles/tong-3.png" alt=""></span>
+          <span class="tile"><img src="assets/tiles/tiao-4.png" alt=""></span>
         </div>
       </div>
     </section>
@@ -67,11 +81,15 @@
     <div class="facts" aria-label="牌桌概况">
       <dl class="container facts-grid">
         <div><dt>4<small> 人</small></dt><dd>围坐一桌</dd></div>
-        <div><dt>108<small> 张</small></dt><dd>整副牌</dd></div>
+        <div><dt>108<small> 张</small></dt><dd>整副麻将牌</dd></div>
         <div><dt>3<small> 门</small></dt><dd>万、筒、条</dd></div>
       </dl>
     </div>
 
+    <section class="container intro">
+      <h2>何为桃江麻将</h2>
+      <p>湖南桃江的四人麻将，牌桌上只见万、筒、条。开局翻地定王，胡牌后扎鸟算分。两次翻牌，一次决定王是谁，一次决定谁多付分。</p>
+    </section>
     <section class="panel suits-section" id="tiles" aria-labelledby="tiles-title">
       <div class="container">
         <div class="section-heading reveal">
@@ -88,15 +106,15 @@
             <p id="suit-caption" aria-live="polite">看牌面上的汉字数目。</p>
           </div>
           <ul class="suit-tiles" id="suit-tiles" aria-label="万子牌面">
-            <li><span class="tile"><img alt="一万" width="84" height="96" src="assets/tiles/wan-1.png" loading="lazy"></span><span>一万</span></li>
-            <li><span class="tile"><img alt="二万" width="84" height="96" src="assets/tiles/wan-2.png" loading="lazy"></span><span>二万</span></li>
-            <li><span class="tile"><img alt="三万" width="84" height="96" src="assets/tiles/wan-3.png" loading="lazy"></span><span>三万</span></li>
-            <li><span class="tile"><img alt="四万" width="84" height="96" src="assets/tiles/wan-4.png" loading="lazy"></span><span>四万</span></li>
-            <li><span class="tile"><img alt="五万" width="84" height="96" src="assets/tiles/wan-5.png" loading="lazy"></span><span>五万</span></li>
-            <li><span class="tile"><img alt="六万" width="84" height="96" src="assets/tiles/wan-6.png" loading="lazy"></span><span>六万</span></li>
-            <li><span class="tile"><img alt="七万" width="84" height="96" src="assets/tiles/wan-7.png" loading="lazy"></span><span>七万</span></li>
-            <li><span class="tile"><img alt="八万" width="84" height="96" src="assets/tiles/wan-8.png" loading="lazy"></span><span>八万</span></li>
-            <li><span class="tile"><img alt="九万" width="84" height="96" src="assets/tiles/wan-9.png" loading="lazy"></span><span>九万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="一万" width="84" height="96" src="assets/tiles/wan-1.png" loading="lazy"></button><span>一万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="二万" width="84" height="96" src="assets/tiles/wan-2.png" loading="lazy"></button><span>二万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="三万" width="84" height="96" src="assets/tiles/wan-3.png" loading="lazy"></button><span>三万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="四万" width="84" height="96" src="assets/tiles/wan-4.png" loading="lazy"></button><span>四万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="五万" width="84" height="96" src="assets/tiles/wan-5.png" loading="lazy"></button><span>五万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="六万" width="84" height="96" src="assets/tiles/wan-6.png" loading="lazy"></button><span>六万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="七万" width="84" height="96" src="assets/tiles/wan-7.png" loading="lazy"></button><span>七万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="八万" width="84" height="96" src="assets/tiles/wan-8.png" loading="lazy"></button><span>八万</span></li>
+            <li><button class="tile" aria-pressed="false"><img alt="九万" width="84" height="96" src="assets/tiles/wan-9.png" loading="lazy"></button><span>九万</span></li>
           </ul>
         </div>
       </div>
@@ -115,9 +133,9 @@
         </div>
         <div class="wang-demo reveal" aria-label="定王牌例">
           <div class="matchup">
-            <div class="matchup-side"><span class="matchup-label">地牌</span><span class="tile tile-large" id="earth-tile"><img id="earth-image" src="assets/tiles/wan-9.png" width="84" height="96" alt="九万"></span><strong id="earth-name">九万</strong></div>
+            <div class="matchup-side"><span class="matchup-label">地牌</span><span class="tile tile-large" id="earth-tile"><img loading="lazy" id="earth-image" src="assets/tiles/wan-9.png" width="84" height="96" alt="九万"></span><strong id="earth-name">九万</strong></div>
             <div class="formula-connector"><span></span><b id="rank-rule">九回到一</b><span></span></div>
-            <div class="matchup-side"><span class="matchup-label king-label">王牌</span><span class="tile tile-large" id="king-tile"><img id="king-image" src="assets/tiles/wan-1.png" width="84" height="96" alt="一万"></span><strong id="king-name">一万</strong></div>
+            <div class="matchup-side"><span class="matchup-label king-label">王牌</span><span class="tile tile-large" id="king-tile"><img loading="lazy" id="king-image" src="assets/tiles/wan-1.png" width="84" height="96" alt="一万"></span><strong id="king-name">一万</strong></div>
           </div>
           <div class="demo-controls">
             <div class="control-row">
@@ -143,6 +161,7 @@
               </div>
             </div>
           </div>
+          <button class="action" id="shuffle">随机翻地 ↻</button>
           <p class="matchup-caption" id="wang-result" aria-live="polite" aria-atomic="true">翻到九万，本局四张一万都是王。</p>
         </div>
       </div>
@@ -187,7 +206,20 @@
                 <div class="flow-note"><b>认牌型</b><b>算倍率</b><b>确定支付</b></div>
               </article>
             </div>
+            <div class="actions"><button class="action" id="prev">← 上一步</button><output id="step">1 / 4</output><button class="action" id="next">下一步 →</button></div>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="patterns" aria-labelledby="atlas-title">
+      <div class="container">
+        <div class="section-heading reveal">
+          <div><p class="section-tag">特殊牌型</p><h2 id="atlas-title">一手成章</h2></div>
+          <p>同样是十四张牌，有的要看花色，有的要数对子。选一副牌，拆开看它为什么能胡。</p>
+        </div>
+        <div id="atlas" class="reveal">
+          <p>碰碰胡要凑齐四组刻子或杠子和一对将。若全是同一门花色，还能加上清一色。两项各 2 番，合计 4 番。<a href="rules-v1.md" class="read-rules">查看完整规则</a></p>
         </div>
       </div>
     </section>
@@ -220,6 +252,12 @@
             </dl>
           </div>
           <div class="score-visual">
+            <div class="seating">
+              <span data-place="opposite">对家</span><span data-place="upper">上家</span>
+              <span class="tile" id="bird"><img loading="lazy" alt="二筒" src="assets/tiles/tong-2.png"></span>
+              <span data-place="lower" class="hit">下家</span><b>胡牌者</b>
+            </div>
+            <button class="action" id="draw">随机扎鸟 ↻</button>
             <p class="score-example">演示假设自摸，三家原本各付 16 分，翻一张鸟牌。</p>
             <dl id="score-bars" class="score-bars">
               <div data-seat="lower" class="hit"><dt>下家</dt><dd><span class="bar-track"><span class="bar-fill"></span></span><strong class="score-value">32</strong></dd></div>
@@ -236,7 +274,7 @@
       <div class="container terms-grid">
         <div class="reveal">
           <p class="section-tag">常见术语</p>
-          <h2 id="terms-title">牌桌上常听到的词</h2>
+          <h2 id="terms-title">牌桌上常听到的词</h2><input type="search" id="lookup" placeholder="搜索术语或解释" aria-label="搜索术语或解释"><p id="empty" role="status"></p>
         </div>
         <div class="term-list reveal">
           <details><summary>什么是听牌？</summary><p>手牌已经接近成型，再来某一张就能胡。能让这副手牌胡牌的牌，叫胡张。</p></details>
@@ -256,6 +294,7 @@
         <p>依据 TJMJ 项目的《桃江麻将完整规则说明 v1.0》整理。</p>
       </div>
       <div class="footer-actions">
+        <a href="rules-v1.md" class="read-rules">查看原文</a>
         <a href="rules-v1.md" class="button button-gold" download="桃江麻将完整规则说明-v1.0.md">下载完整规则</a>
         <a class="top-link" href="#top">回到页首</a>
       </div>
