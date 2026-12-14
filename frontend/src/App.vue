@@ -2,14 +2,8 @@
   <div class="app-container">
     <audio ref="bgMusic" preload="auto" @ended="onBgmEnded"></audio>
 
-    <!-- 聊天输入框（屏幕底部，始终在最上层） -->
-    <div class="chat-input-bar" v-if="showChatInput">
-      <input ref="chatInputRef" v-model="chatText" @keyup.enter="sendChat" placeholder="输入消息..." class="chat-input" maxlength="50" />
-      <button class="chat-send-btn" @click="sendChat">发送</button>
-    </div>
-
     <div id="game-wrapper">
-      <div class="mahjong-desk" :class="{ 'in-menu': isInMenu }">
+      <div ref="deskRef" class="mahjong-desk" @pointerdown="dismissPanels" :class="{ 'in-menu': isInMenu }">
 
         <div class="game-navigation" v-if="!isInMenu">
           <button type="button" class="ctrl-btn game-back-btn" @click="exitGameToMenu" title="返回模式选择" aria-label="返回模式选择">
@@ -23,30 +17,46 @@
           </template>
         </div>
 
-        <!-- 控制按钮：游戏中显示全部 -->
-        <div class="top-controls">
-          <button class="ctrl-btn" @click="nextSong" title="切歌" v-if="!isInMenu">▶</button>
-          <button class="ctrl-btn" @click="toggleOskarpianist" title="O叔钢琴" v-if="!isInMenu" :style="gameGenre === 'o' ? { background: 'rgba(255,215,0,0.5)', borderColor: '#ffd700' } : {}">🎹</button>
-          <button class="ctrl-btn" @click="toggleMusic" :title="musicPlaying ? '暂停音乐' : '播放音乐'" v-if="!isInMenu">{{ musicPlaying ? '🔊' : '🔇' }}</button>
-          <template v-if="!isInMenu">
-            <button class="ctrl-btn mic-btn" @click="toggleMic" :title="micEnabled ? '关闭麦克风' : '打开麦克风'">
-              <span class="mic-icon">{{ micEnabled ? '🎙️' : '🔕' }}</span>
-              <span class="mic-bars" v-if="micEnabled">
-                <span v-for="n in 5" :key="n" class="mic-bar" :class="{ active: micLevel >= n * 20 }"></span>
-              </span>
-            </button>
-            <button class="ctrl-btn" @click="toggleChat" title="聊天">{{ showChatInput ? '💬' : '💭' }}</button>
-          </template>
+        <div v-if="!isInMenu" class="top-controls">
+          <button class="ctrl-btn" @click="nextSong" title="切歌" aria-label="切歌"><span class="control-icon next-icon"></span></button>
+          <button class="ctrl-btn" @click="toggleOskarpianist" title="O叔钢琴" aria-label="O叔钢琴" :aria-pressed="gameGenre === 'o'">♫</button>
+          <button class="ctrl-btn" @click="toggleMusic" :title="musicPlaying ? '暂停音乐' : '播放音乐'" :aria-pressed="musicPlaying">
+            <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path :d="musicPlaying ? 'M16 8q4 4 0 8M19 5q7 7 0 14' : 'M16 10l5 5m0-5-5 5'"/></svg>
+          </button>
+          <button class="ctrl-btn mic-btn" @click="toggleMic" :title="micEnabled ? '关闭麦克风' : '打开麦克风'" :aria-pressed="micEnabled">
+            <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3m-3 0h6"/><path v-if="!micEnabled" d="M3 3l18 18"/></svg>
+            <span class="mic-bars" v-if="micEnabled"><span v-for="n in 5" :key="n" class="mic-bar" :class="{ active: micLevel >= n * 20 }"></span></span>
+          </button>
+          <button class="ctrl-btn chat-toggle" @click="toggleChat" title="聊天" aria-label="聊天" :aria-expanded="showChatInput">
+            <svg viewBox="0 0 24 24"><path d="M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-9l-6 4v-4H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM7 9h10M7 13h6"/></svg>
+            <small v-if="unread">{{ unread > 9 ? '9+' : unread }}</small>
+          </button>
         </div>
 
-        <!-- 弹幕聊天 -->
-        <div class="danmaku-layer" v-if="chatMessages.length > 0">
-          <div v-for="m in chatMessages" :key="m.id" class="danmaku-item" :style="{ top: m.top + '%', animationDuration: m.duration + 's' }">
-            <span class="danmaku-name">{{ m.fromName }}:</span>
-            <span class="danmaku-text">{{ m.text }}</span>
+        <div v-if="gameState.gamePhase === 'PLAYING' && !showChatInput" class="table-notices" aria-live="polite">
+          <div v-for="bubble in bubbles" :key="bubble.id" class="seat-bubble" :class="'pos-' + bubble.position">
+            <b>{{ bubble.fromName }}</b>{{ bubble.text }}
           </div>
         </div>
-        
+        <aside v-if="showChatInput && !isInMenu" class="table-chat" aria-label="牌桌聊天" @keydown.esc="toggleChat">
+          <header>牌桌聊天 <small>{{ gameMode === 'single' ? '仅自己可见' : netState.roomId ? '房间 ' + netState.roomId : '等待入座' }}</small>
+            <button @click="toggleChat" aria-label="收起聊天">×</button>
+          </header>
+          <div ref="chatLog" class="chat-log" role="log">
+            <p v-if="!chatMessages.length">还没有消息</p>
+            <p v-for="msg in chatMessages" :key="msg.id"><b>{{ msg.fromName }}</b>{{ msg.text }}</p>
+          </div>
+          <template v-if="canChat()">
+            <div class="phrases">
+              <button v-for="phrase in phrases" :key="phrase" @click="sendChat(phrase)">{{ phrase }}</button>
+            </div>
+            <form @submit.prevent="sendChat(chatText)">
+              <input v-model="chatText" aria-label="输入消息" placeholder="说点什么…" maxlength="50" />
+              <button :disabled="!chatText.trim()">发送</button>
+            </form>
+          </template>
+        </aside>
+
         <!-- 自动连接中 -->
         <div class="ready-overlay" v-if="autoConnecting">
           <h2>🀄 正在加入房间 {{ multiState.joinInput }}...</h2>
@@ -181,8 +191,11 @@
         </div>
 
         <div class="player-top" v-if="gameState.gamePhase === 'PLAYING' || gameState.gamePhase === 'SETTLEMENT'">
-          <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(2) }">
-            <img :src="getImg(`avatars/${gameState.players[seat(2)].avatar}.png`)" class="avatar-img clickable" @click.stop="openEmojiPicker(seat(2))" />
+          <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(2), dealer: gameMode !== 'spectate' && gameState.dealerIndex === seat(2) }">
+            <img :src="getImg(`avatars/${gameState.players[seat(2)].avatar}.png`)" class="avatar-img clickable" role="button" tabindex="0" :data-seat="seat(2)"
+                 :title="avatarHint(seat(2))" :aria-label="avatarHint(seat(2))"
+                 @keydown.enter.prevent="openEmojiPicker(seat(2))" @keydown.space.prevent="openEmojiPicker(seat(2))"
+                 @click.stop="openEmojiPicker(seat(2))" />
             <span class="name">{{ gameState.players[seat(2)].name }}<span class="ting-badge" v-if="gameState.npcFirstTurnTing[seat(2)]">听</span></span>
             <span class="score clickable" :class="gameState.players[seat(2)].score >= 0 ? 'score-up' : 'score-down'" @click.stop="openNumpad(seat(2))">{{ gameState.players[seat(2)].score >= 0 ? '+' : '' }}{{ gameState.players[seat(2)].score }}</span>
           </div>
@@ -198,8 +211,11 @@
         </div>
 
         <div class="player-left" v-if="gameState.gamePhase === 'PLAYING' || gameState.gamePhase === 'SETTLEMENT'">
-          <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(3) }">
-            <img :src="getImg(`avatars/${gameState.players[seat(3)].avatar}.png`)" class="avatar-img clickable" @click.stop="openEmojiPicker(seat(3))" />
+          <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(3), dealer: gameMode !== 'spectate' && gameState.dealerIndex === seat(3) }">
+            <img :src="getImg(`avatars/${gameState.players[seat(3)].avatar}.png`)" class="avatar-img clickable" role="button" tabindex="0" :data-seat="seat(3)"
+                 :title="avatarHint(seat(3))" :aria-label="avatarHint(seat(3))"
+                 @keydown.enter.prevent="openEmojiPicker(seat(3))" @keydown.space.prevent="openEmojiPicker(seat(3))"
+                 @click.stop="openEmojiPicker(seat(3))" />
             <span class="name">{{ gameState.players[seat(3)].name }}<span class="ting-badge" v-if="gameState.npcFirstTurnTing[seat(3)]">听</span></span>
             <span class="score clickable" :class="gameState.players[seat(3)].score >= 0 ? 'score-up' : 'score-down'" @click.stop="openNumpad(seat(3))">{{ gameState.players[seat(3)].score >= 0 ? '+' : '' }}{{ gameState.players[seat(3)].score }}</span>
           </div>
@@ -228,16 +244,22 @@
                 </div>
              </div>
           </div>
-          <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(1) }">
-            <img :src="getImg(`avatars/${gameState.players[seat(1)].avatar}.png`)" class="avatar-img clickable" @click.stop="openEmojiPicker(seat(1))" />
+          <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(1), dealer: gameMode !== 'spectate' && gameState.dealerIndex === seat(1) }">
+            <img :src="getImg(`avatars/${gameState.players[seat(1)].avatar}.png`)" class="avatar-img clickable" role="button" tabindex="0" :data-seat="seat(1)"
+                 :title="avatarHint(seat(1))" :aria-label="avatarHint(seat(1))"
+                 @keydown.enter.prevent="openEmojiPicker(seat(1))" @keydown.space.prevent="openEmojiPicker(seat(1))"
+                 @click.stop="openEmojiPicker(seat(1))" />
             <span class="name">{{ gameState.players[seat(1)].name }}<span class="ting-badge" v-if="gameState.npcFirstTurnTing[seat(1)]">听</span></span>
             <span class="score clickable" :class="gameState.players[seat(1)].score >= 0 ? 'score-up' : 'score-down'" @click.stop="openNumpad(seat(1))">{{ gameState.players[seat(1)].score >= 0 ? '+' : '' }}{{ gameState.players[seat(1)].score }}</span>
           </div>
         </div>
 
         <div class="player-bottom" v-if="gameState.gamePhase === 'PLAYING' || gameState.gamePhase === 'SETTLEMENT'">
-          <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(0) }">
-            <img :src="getImg(`avatars/${gameState.players[seat(0)].avatar}.png`)" class="avatar-img clickable" @click.stop="openEmojiPicker(seat(0))" />
+          <div class="avatar-box" :class="{ 'active-glow': gameState.currentPlayerIndex === seat(0), dealer: gameMode !== 'spectate' && gameState.dealerIndex === seat(0) }">
+            <img :src="getImg(`avatars/${gameState.players[seat(0)].avatar}.png`)" class="avatar-img clickable" role="button" tabindex="0" :data-seat="seat(0)"
+                 :title="avatarHint(seat(0))" :aria-label="avatarHint(seat(0))"
+                 @keydown.enter.prevent="openEmojiPicker(seat(0))" @keydown.space.prevent="openEmojiPicker(seat(0))"
+                 @click.stop="openEmojiPicker(seat(0))" />
             <span class="name">{{ gameMode === 'spectate' ? gameState.players[spectateView].name : gameState.players[seat(0)].name }}<span class="ting-badge" v-if="gameState.npcFirstTurnTing[seat(0)]">听</span><span v-if="gameMode === 'spectate'" style="font-size:9px;color:#ffd700;"> (观战)</span></span>
             <span class="score clickable" :class="gameState.players[seat(0)].score >= 0 ? 'score-up' : 'score-down'" @click.stop="openNumpad(seat(0))">{{ gameState.players[seat(0)].score >= 0 ? '+' : '' }}{{ gameState.players[seat(0)].score }}</span>
           </div>
@@ -252,17 +274,25 @@
                </div>
             </div>
 
-            <div v-for="(tile, index) in gameState.handTiles" :key="getStableTileKey(index, tile)" class="hand-tile-wrapper" :class="{ 'selected': gameState.selectedTileIndex === index, 'new-drawn-tile': isNewDrawnTile(index), 'dragging': dragIndex === index, 'drag-over': dragOverIndex === index }" draggable="true" @click="onTapTile(index)" @dragstart="onDragStart(index, $event)" @dragover.prevent="onDragOver(index)" @dragleave="onDragLeave(index)" @drop="onDrop(index)" @dragend="onDragEnd" @touchstart="onTouchStart(index, $event)" @touchmove.prevent="onTouchMove($event)" @touchend="onTouchEnd(index, $event)">
+            <div v-for="(tile, index) in gameState.handTiles" :key="getStableTileKey(index, tile)" class="hand-tile-wrapper" :class="{ 'selected': gameState.selectedTileIndex === index, 'is-king': tile === gameState.wangTile, 'new-drawn-tile': isNewDrawnTile(index), 'dragging': dragIndex === index, 'drag-over': dragOverIndex === index }" draggable="true" @click="onTapTile(index)" @dragstart="onDragStart(index, $event)" @dragover.prevent="onDragOver(index)" @dragleave="onDragLeave(index)" @drop="onDrop(index)" @dragend="onDragEnd" @touchstart="onTouchStart(index, $event)" @touchmove.prevent="onTouchMove($event)" @touchend="onTouchEnd(index, $event)">
               <img :src="getImg('3d/hand_1.png')" class="tile-bg" />
               <img :src="getImg(`tiles/${tile}.png`)" class="tile-face" />
             </div>
           </div>
         </div>
 
+        <div class="table-info" v-if="gameState.gamePhase === 'PLAYING'">
+          <div class="king-display" v-if="gameState.wangTile"><b>王</b><img :src="getImg('tiles/' + gameState.wangTile + '.png')" alt="本局王牌"></div>
+          <span>余牌 <b>{{ gameState.deckRemaining }}</b></span>
+        </div>
+        <div class="turn-notice" v-if="gameState.gamePhase === 'PLAYING'" role="status">
+          <i></i>{{ turnText() }}
+        </div>
         <!-- 局数显示 -->
         <div class="round-badge" v-show="gameState.gamePhase === 'PLAYING'">第 {{ gameState.roundNumber }}/{{ gameMode === 'multi' ? roomOptions.roundCount : 16 }} 局</div>
 
         <div class="center-area" v-show="gameState.gamePhase === 'PLAYING'">
+          <div class="turn-compass" aria-hidden="true" :class="'toward-' + ((gameState.currentPlayerIndex - mySeat() + 4) % 4)"></div>
           <div class="dice-circle" :class="{ 'dice-rolling': diceRolling }">
             <img :src="getImg(`dice/${gameState.dice[0]}.png`)" class="dice" />
             <img :src="getImg(`dice/${gameState.dice[1]}.png`)" class="dice" />
@@ -275,7 +305,7 @@
           </div>
           <div class="discard-pool">
             <div v-for="(item, index) in gameState.discards" :key="index" 
-                 class="center-tile-wrapper" :class="{ 'gang-display-tile': item.gangDraw }"
+                 class="center-tile-wrapper" :class="{ 'gang-display-tile': item.gangDraw, 'last-play': index === gameState.discards.length - 1 }"
                  :style="{ gridRow: getDiscardGridPos(index).row, gridColumn: getDiscardGridPos(index).col }">
                <img :src="getImg('3d/lay_1.png')" class="center-tile-bg" />
                <img :src="getImg(`tiles/${item.value}.png`)" class="center-tile-face" />
@@ -359,6 +389,7 @@
                   <img :src="getImg(`tiles/${t}.png`)" class="showdown-tile-face" />
                 </span>
               </span>
+              <small class="ready-mark" v-if="gameMode === 'multi' && nextRoundReady[idx]">✓ 已确认</small>
               <button class="showdown-score score-pay-btn" :class="roundScoreChanges[idx] >= 0 ? 'score-up' : 'score-down'" @click.stop="openNumpad(idx)">
                 <strong>本局 {{ roundScoreChanges[idx] >= 0 ? '+' : '' }}{{ roundScoreChanges[idx] }}</strong>
                 <small>总分 {{ p.score >= 0 ? '+' : '' }}{{ p.score }}</small>
@@ -370,21 +401,22 @@
                 {{ p.name }}: {{ p.score >= 0 ? '+' : '' }}{{ p.score }}
               </span>
             </div>
-            <button class="btn-ready" @click="startNextRoundFromShowdown">
-              {{ gameMode === 'multi' ? `✓ 确认继续 (${readyNextCount}/4)` : gameState.roundNumber >= 16 ? '🏆 查看最终排名' : '▶ 下一局' }}
+            <button class="btn-ready" :disabled="gameMode === 'multi' && nextRoundReady[netState.playerIndex]" @click="startNextRoundFromShowdown">
+              <template v-if="gameMode === 'multi'">{{ nextRoundReady[netState.playerIndex] ? '等待牌友' : '确认继续' }} · {{ nextRoundReady.filter(Boolean).length }}/4</template>
+              <template v-else>{{ gameState.roundNumber >= 16 ? '🏆 查看最终排名' : '▶ 下一局' }}</template>
             </button>
           </div>
         </div>
 
-        <!-- 表情选择器 -->
-        <div class="emoji-picker" v-if="emojiPicker.target !== null" v-show="gameState.gamePhase === 'PLAYING'">
-          <span v-for="e in emojis" :key="e.icon" class="emoji-option" @click="sendEmoji(e.icon)">{{ e.icon }}</span>
-          <span class="emoji-option emoji-cancel" @click="emojiPicker.target = null">✕</span>
+        <div class="emoji-picker" v-if="emojiPicker.target !== null && gameState.gamePhase === 'PLAYING'" @keydown.esc="emojiPicker.target = null">
+          <b>送给 {{ gameState.players[emojiPicker.target].name }}</b>
+          <button v-for="e in emojis" :key="e.icon" class="emoji-option" :aria-label="e.name" :title="e.name" @click="sendEmoji(e.icon)">
+            {{ e.icon }}<small v-if="e.icon === '💵'">送 1 分</small>
+          </button>
+          <button class="emoji-cancel" aria-label="关闭表情" @click="emojiPicker.target = null">×</button>
         </div>
-
-        <!-- 飞行表情动画 -->
-        <span v-for="(fly, i) in flyingEmojis" :key="'fly'+i" class="flying-emoji"
-              :style="{ '--tx': fly.tx + 'px', '--ty': fly.ty + 'px' }">{{ fly.icon }}</span>
+        <span v-for="fly in flyingEmojis" :key="fly.id" class="flying-emoji" aria-hidden="true"
+              :style="{ left: fly.x+'px', top: fly.y+'px', '--tx': fly.tx+'px', '--ty': fly.ty+'px' }">{{ fly.icon }}</span>
 
         <div class="action-buttons" v-show="gameState.gamePhase === 'PLAYING'">
           <!-- 吃牌多选：显示所有可选吃法 -->
@@ -397,7 +429,7 @@
           <button v-else class="action-btn chi" :class="{ 'active': actionState.canChi }" @click="handleChi">吃</button>
           <button class="action-btn peng" :class="{ 'active': actionState.canPeng }" @click="handlePeng">碰</button>
           <button class="action-btn gang" :class="{ 'active': actionState.canGang }" @click="handleGang">杠</button>
-          <button class="action-btn hu" :class="{ 'active': actionState.canHu || (gameState.currentPlayerIndex === 0 && gameState.handTiles.length % 3 === 2) }" @click="handleHu">胡</button>
+          <button class="action-btn hu" :class="{ 'active': actionState.canHu || (isMyTurn() && gameState.handTiles.length % 3 === 2) }" @click="handleHu">胡</button>
           <button class="action-btn ting" v-if="actionState.canTing" :class="{ 'active': actionState.canTing }" @click="handleTing">听</button>
           <button class="action-btn sort active" @click="sortHandTiles" title="一键理牌；也可以直接拖动手牌自由排序">理</button>
           <button class="action-btn tuo" :class="{ 'active': tuoguan }" @click="toggleTuoguan" title="托管自动出牌">托</button>
@@ -456,7 +488,7 @@
 </template>
 
 <script setup>
-import { reactive, ref, onMounted, watch } from 'vue';
+import { reactive, ref, onMounted, watch, nextTick } from 'vue';
 import { initTiles, determineDealPosition } from './utils/mjLogic.js';
 import { calculateWang } from './core/constants.js';
 import { HuCalculator } from './core/HuCalculator.js';
@@ -732,11 +764,6 @@ watch(() => [...gameState.handTiles], (after, before) => {
     console.trace('[DEBUG] handTiles 变化:', before.join(','), '→', after.join(','));
   }
 });
-// 自动弹幕：对局中开启，离开对局关闭
-watch(() => gameState.gamePhase, (phase) => {
-  if (phase === 'PLAYING') startAutoDanmaku();
-  else stopAutoDanmaku();
-});
 // 托管模式：轮到自己时自动出牌
 watch(() => gameState.currentPlayerIndex, () => {
   if (tuoguan.value && isMyTurn()) {
@@ -757,8 +784,23 @@ const rollNickname = () => {
 
 // 表情互动
 const emojis = [
-  { icon: '🌹' }, { icon: '💩' }, { icon: '🥚' }, { icon: '💣' }, { icon: '💵' }
+  { icon: '🌹', name: '送花' }, { icon: '👏', name: '鼓掌' }, { icon: '🍵', name: '请喝茶' },
+  { icon: '🥚', name: '鸡蛋' }, { icon: '💣', name: '炸弹' }, { icon: '💩', name: '便便' },
+  { icon: '💵', name: '送 1 分' },
 ];
+const deskRef = ref(null);
+const avatarHint = index => {
+  const name = gameState.players[index].name;
+  if (gameMode.value === 'spectate') return '切换视角 · ' + name;
+  return index === mySeat() ? '更换头像' : '给 ' + name + ' 送表情';
+};
+const turnText = () => {
+  if (actionState.isWaiting) return '请响应出牌';
+  if (gameMode.value !== 'spectate' && gameState.currentPlayerIndex === mySeat()) {
+    return tuoguan.value ? '托管中' : '轮到你了';
+  }
+  return gameState.players[gameState.currentPlayerIndex]?.name + ' 的回合';
+};
 const emojiPicker = reactive({ target: null });
 const flyingEmojis = ref([]);
 let emojiId = 0;
@@ -861,27 +903,36 @@ const sendEmoji = (icon) => {
     }
   }
 
-  // 联机模式：发送表情到服务器
-  if (gameMode.value === 'multi' && netState.roomId) {
-    multiEmoji(icon, target);
+  if (gameMode.value === 'multi' && netState.roomId) multiEmoji(icon, target);
+  animateEmoji(mySeat(), target, icon);
+};
+
+// 在牌桌自身坐标系内定位，避免重复计算手机旋转和桌面缩放。
+const avatarCenter = index => {
+  if (!Number.isInteger(index)) return null;
+  let node = deskRef.value?.querySelector('[data-seat="' + index + '"]');
+  if (!node) return null;
+  let x = node.offsetWidth / 2;
+  let y = node.offsetHeight / 2;
+  while (node && node !== deskRef.value) {
+    x += node.offsetLeft;
+    y += node.offsetTop;
+    if (node.classList.contains('player-left') || node.classList.contains('player-right')) y -= node.offsetHeight / 2;
+    if (node.classList.contains('player-top') || node.classList.contains('player-bottom')) x -= node.offsetWidth / 2;
+    node = node.offsetParent;
   }
+  return { x, y };
+};
 
-  // 计算目标头像在牌桌上的大致位置（相对于牌桌中心）
-  const desk = document.querySelector('.mahjong-desk');
-  if (!desk) return;
-  const deskRect = desk.getBoundingClientRect();
-  // 从玩家底部中心发出
-  const fromX = deskRect.width / 2;
-  const fromY = deskRect.height - 60;
-  // 目标位置（近似）
-  const targetPos = { 1: [deskRect.width - 40, deskRect.height / 2], 2: [deskRect.width / 2, 40], 3: [40, deskRect.height / 2] };
-  const [tox, toy] = targetPos[target] || [deskRect.width / 2, 40];
-
+const animateEmoji = (from, to, icon) => {
+  const start = avatarCenter(from);
+  const end = avatarCenter(to);
+  if (!start || !end || !emojis.some(item => item.icon === icon)) return;
   const id = ++emojiId;
-  flyingEmojis.value.push({ id, icon, tx: tox - fromX, ty: toy - fromY, fromX, fromY });
+  flyingEmojis.value.push({ id, icon, ...start, tx: end.x - start.x, ty: end.y - start.y });
   setTimeout(() => {
-    flyingEmojis.value = flyingEmojis.value.filter(f => f.id !== id);
-  }, 800);
+    flyingEmojis.value = flyingEmojis.value.filter(item => item.id !== id);
+  }, 1050);
 };
 
 const actionState = reactive({
@@ -1107,6 +1158,11 @@ const enterGame = (mode) => {
 
 // 返回主菜单：解锁方向 + 退出全屏 + 恢复竖屏
 const backToMenu = () => {
+  showChatInput.value = false;
+  chatMessages.value = [];
+  chatText.value = '';
+  unread.value = 0;
+  bubbles.value = [];
   gameMode.value = 'single';
   isInMenu.value = true;
   showDifficultySelect.value = false;
@@ -1166,48 +1222,52 @@ window.addEventListener('orientationchange', () => setTimeout(updateGameScale, 4
 // ============ 文字聊天 ============
 const showChatInput = ref(false);
 const chatText = ref('');
-const chatInputRef = ref(null);
-const chatMessages = ref([]); // { id, from, fromName, text }
+const chatLog = ref(null);
+const chatMessages = ref([]);
+const bubbles = ref([]);
+const unread = ref(0);
+const nextRoundReady = ref([]);
+const phrases = ['大家好！', '好牌！', '等我一下', '打得漂亮', '承让啦', '再来一局'];
 let chatMsgId = 0;
-const myPlayerIndexForChat = ref(-1);
+const canChat = () => gameMode.value === 'single' ||
+  (gameMode.value === 'multi' && netState.connected && netState.roomId && netState.playerIndex >= 0);
 
-// === 自动随机弹幕（每30秒） ===
-const startAutoDanmaku = () => {
-  stopAutoDanmaku();
-};
-const stopAutoDanmaku = () => {
-};
-
+const scrollChat = () => nextTick(() => {
+  if (chatLog.value) chatLog.value.scrollTop = chatLog.value.scrollHeight;
+});
 const toggleChat = () => {
   showChatInput.value = !showChatInput.value;
   if (showChatInput.value) {
-    setTimeout(() => chatInputRef.value?.focus(), 100);
+    emojiPicker.target = null;
+    unread.value = 0;
+    scrollChat();
   }
 };
-
-const sendChat = () => {
-  const text = chatText.value.trim();
-  if (!text) { showChatInput.value = false; return; }
-  // 本地消息
-  const msg = { id: ++chatMsgId, from: myPlayerIndexForChat.value, fromName: multiState.playerName || '我', text };
-  addChatMessage(msg);
-  // 发送到服务器
-  if (netState.roomId) {
-    send({ type: 'chat', text, fromName: multiState.playerName });
-  }
-  chatText.value = '';
-  showChatInput.value = false;
+const dismissPanels = event => {
+  if (!event.target.closest('.table-chat, .chat-toggle')) showChatInput.value = false;
+  if (!event.target.closest('.emoji-picker, .avatar-img')) emojiPicker.target = null;
 };
 
-const addChatMessage = (msg) => {
-  // 弹幕：随机纵向位置 + 滚动速度
-  const top = 10 + Math.random() * 70; // 10%-80% 纵向位置
-  const duration = 4 + Math.random() * 3; // 4-7秒划过
-  chatMessages.value.push({ ...msg, top, duration });
-  // 动画结束后移除
+const addChatMessage = ({ from, fromName, text }, own = false) => {
+  const msg = { id: ++chatMsgId, from, fromName, text };
+  chatMessages.value = [...chatMessages.value.slice(-49), msg];
+  if (showChatInput.value) scrollChat();
+  else if (!own) unread.value++;
+  const position = gameState.gamePhase === 'PLAYING' ? (from - mySeat() + 4) % 4 : 'notice';
+  bubbles.value = bubbles.value.filter(item => item.position !== position);
+  bubbles.value.push({ ...msg, position });
   setTimeout(() => {
-    chatMessages.value = chatMessages.value.filter(m => m.id !== msg.id);
-  }, duration * 1000 + 500);
+    bubbles.value = bubbles.value.filter(item => item.id !== msg.id);
+  }, Math.min(8000, 3200 + text.length * 80));
+};
+
+const sendChat = value => {
+  const text = value.trim();
+  if (!text || !canChat()) return;
+  if (gameMode.value === 'multi') send({ type: 'chat', text });
+  addChatMessage({ from: mySeat(), fromName: '我', text }, true);
+  if (value === chatText.value) chatText.value = '';
+  showChatInput.value = false;
 };
 
 // ============ Agora 声网语音 ============
@@ -1548,7 +1608,6 @@ const setupNetworkListeners = () => {
     multiState.roomId = msg.roomId;
     rememberRoomInUrl(msg.roomId);
     gameState.readyStatus[0] = true;
-    myPlayerIndexForChat.value = msg.playerIndex;
     if (msg.roomOptions) {
       Object.assign(roomOptions, msg.roomOptions);
       setReconnectEnabled(msg.roomOptions.reconnect);
@@ -1560,7 +1619,6 @@ const setupNetworkListeners = () => {
     multiState.roomId = msg.roomId;
     rememberRoomInUrl(msg.roomId);
     gameState.readyStatus[0] = true;
-    myPlayerIndexForChat.value = msg.playerIndex;
     if (msg.roomOptions) Object.assign(roomOptions, msg.roomOptions);
     joinAgoraChannel(netState.roomId); // 进房间即建PC（接收模式），不必开麦也能听
   });
@@ -1589,6 +1647,9 @@ const setupNetworkListeners = () => {
   });
 
   on('game_start', (msg) => {
+    gameState.showdownHands = null;
+    bubbles.value = [];
+    nextRoundReady.value = [];
     gameState.gamePhase = 'PLAYING';
     lastGangDiceAnimationId = null;
     roundStartScores = gameState.players.map(player => player.score);
@@ -1604,8 +1665,9 @@ const setupNetworkListeners = () => {
     gameState.dice = msg.dice;
     gameState.currentPlayerIndex = msg.currentPlayer;
     gameState.roundNumber = msg.roundNumber;
-    gameState.deckRemaining = 108;
     gameState.wallTiles = msg.wallTiles || [];
+    gameState.dealerIndex = msg.dealerIndex;
+    gameState.deckRemaining = msg.deckRemaining ?? gameState.wallTiles.filter(Boolean).length;
     gameState.npcTileCounts = msg.tileCounts || [13, 13, 13, 13];
     gameState.npcFirstTurnTing = msg.firstTurnTing || [false, false, false, false];
     actionState.canTing = gameMode.value === 'multi' && !!msg.canFirstTurnTing;
@@ -1729,7 +1791,7 @@ const setupNetworkListeners = () => {
   });
 
   // 多人确认进度
-  const readyNextCount = ref(0);
+
   on('round_end', (msg) => {
     gangDrawChoice.active = false;
     gangDrawWaiting.active = false;
@@ -1737,7 +1799,7 @@ const setupNetworkListeners = () => {
     gameState.showdownHands = msg.hands;
     lastWinTile.value = msg.winTile || null;
     lastWinWasDiscard.value = !!msg.winWasDiscard;
-    readyNextCount.value = 0;
+    nextRoundReady.value = [];
     if (msg.scores) msg.scores.forEach((s, i) => { gameState.players[i].score = s; });
     if (msg.totalScores) gameState.players.forEach((p, i) => { p.score = msg.totalScores[i] || 0; });
     roundScoreChanges.value = gameState.players.map((player, index) => player.score - roundStartScores[index]);
@@ -1755,28 +1817,15 @@ const setupNetworkListeners = () => {
     alert(`🏆 ${roomOptions.roundCount} 局结束！\n${summary}`);
   });
   on('player_ready_next', (msg) => {
-    readyNextCount.value = msg.ready.filter(r => r).length;
+    nextRoundReady.value = msg.ready;
   });
 
   on('avatar_updated', (msg) => {
     gameState.players[msg.from].avatar = msg.avatar;
   });
 
-  on('emoji_from', (msg) => {
-    const desk = document.querySelector('.mahjong-desk');
-    if (!desk) return;
-    const rect = desk.getBoundingClientRect();
-    const pos = [
-      [rect.width / 2, rect.height - 60],   // 0=我(底)
-      [rect.width - 40, rect.height / 2],   // 1=下家(右)
-      [rect.width / 2, 40],                 // 2=对家(顶)
-      [40, rect.height / 2],                // 3=上家(左)
-    ];
-    const [fromX, fromY] = pos[msg.from] || pos[0];
-    const [tox, toy] = pos[msg.to] || pos[2];
-    const id = ++emojiId;
-    flyingEmojis.value.push({ id, icon: msg.icon, tx: tox - fromX, ty: toy - fromY, fromX, fromY });
-    setTimeout(() => { flyingEmojis.value = flyingEmojis.value.filter(f => f.id !== id); }, 800);
+  on('emoji_from', msg => {
+    if (msg.from !== netState.playerIndex) animateEmoji(msg.from, msg.to, msg.icon);
   });
 
   on('score_update', (msg) => {
@@ -1797,13 +1846,9 @@ const setupNetworkListeners = () => {
     setTimeout(() => joinAgoraChannel(netState.roomId), 800);
   });
 
-  // === 聊天消息 ===
-  on('chat', (msg) => {
-    // 跳过自己发的消息（sendChat 中已本地添加，避免弹幕重复）
-    if (msg.from === myPlayerIndexForChat.value) return;
-    addChatMessage({ id: ++chatMsgId, from: msg.from, fromName: msg.fromName, text: msg.text });
+  on('chat', msg => {
+    if (msg.from !== netState.playerIndex) addChatMessage(msg);
   });
-
 };
 
 // 联机模式下发送操作
@@ -3126,20 +3171,6 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .tile-bg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
 .tile-face { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 36px; height: 48px; z-index: 2; }
 
-/* 表情选择器 */
-.emoji-picker { position: absolute; bottom: 130px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; z-index: 200; background: rgba(0,0,0,0.85); padding: 8px 16px; border-radius: 24px; border: 1px solid rgba(255,255,255,0.2); }
-.emoji-option { font-size: 28px; cursor: pointer; transition: 0.2s; user-select: none; }
-.emoji-option:hover { transform: scale(1.3); }
-.emoji-cancel { font-size: 16px; color: #999; margin-left: 4px; }
-
-/* 飞行表情动画 */
-.flying-emoji { position: absolute; bottom: 60px; left: 50%; font-size: 32px; z-index: 300; pointer-events: none; animation: emojiFly 0.7s ease-in forwards; }
-@keyframes emojiFly {
-  0%   { transform: translate(0, 0) scale(0.5); opacity: 1; }
-  50%  { transform: translate(calc(var(--tx) * 0.5), calc(var(--ty) * 0.5)) scale(1.3); opacity: 1; }
-  100% { transform: translate(var(--tx), var(--ty)) scale(0.8); opacity: 0; }
-}
-
 /* 头像可点击提示 */
 .avatar-img.clickable { cursor: pointer; }
 .avatar-img.clickable:hover { transform: scale(1.15); filter: brightness(1.2); transition: 0.2s; }
@@ -3294,23 +3325,6 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .mic-bar:nth-child(4).active { height: 7px; }
 .mic-bar:nth-child(5).active { height: 8px; }
 
-/* ===== 弹幕聊天层 ===== */
-.danmaku-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999; overflow: hidden; }
-.danmaku-item { position: absolute; white-space: nowrap; font-size: 16px; font-weight: bold; color: #fff; text-shadow: 0 0 4px #000, 0 0 8px #000; animation: danmakuScroll linear forwards; left: 0; transform: translateX(-100%); }
-.danmaku-name { color: #ffd700; margin-right: 4px; }
-.danmaku-text { color: #fff; }
-@keyframes danmakuScroll { from { transform: translateX(-100%); } to { transform: translateX(110vw); } }
-
-/* ===== 聊天输入栏 ===== */
-.chat-input-bar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 99999; background: rgba(0,0,0,0.9); padding: 10px 12px; display: flex; gap: 8px; align-items: center; }
-.chat-input { flex: 1; padding: 10px 14px; font-size: 16px; border: 2px solid #555; border-radius: 20px; background: rgba(255,255,255,0.1); color: white; outline: none; }
-.chat-input:focus { border-color: #ffd700; }
-.chat-send-btn { padding: 10px 18px; font-size: 14px; font-weight: bold; background: linear-gradient(145deg, #2196F3, #1565C0); border: none; border-radius: 20px; color: white; cursor: pointer; }
-/* 手机端：聊天框保持底部不旋转（和键盘一起） */
-@media screen and (max-width: 1024px) and (orientation: portrait) {
-  .chat-input-bar { bottom: 0; top: auto; right: auto; left: 0; transform: none; border-radius: 0; width: 100%; }
-}
-
 /* ===== 视觉焕新：深漆、青玉与暖铜 ===== */
 :global(html), :global(body) { background: #07140f; }
 .app-container { min-height: 100vh; background: radial-gradient(circle at 50% 42%, rgba(36,112,76,.24), transparent 42%), linear-gradient(145deg, #07110d, #10241b 52%, #07110d); }
@@ -3405,3 +3419,4 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
   .create-room-dialog .room-rules-card { column-gap: 12px; padding: 8px 10px; }
 }
 </style>
+<style scoped src="./table.css"></style>
