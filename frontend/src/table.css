@@ -43,7 +43,22 @@
 .turn-notice { bottom: 114px; left: 118px; gap: 9px; font-weight: 650; max-width: 182px; }
 .turn-notice i { background: #99ebc3; border-radius: 50%; width: 7px; height: 7px; box-shadow: 0 0 0 4px #99ebc320; }
 .center-area { top: 48%; }
-.discard-pool { transform: scale(.84); }
+.discard-pool {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  grid-template: repeat(6, 38px) / repeat(16, 28px);
+  gap: 1px;
+  place-content: center;
+  transform: scale(.84);
+}
+/* Reserve the middle for the entire orbit. The 72 remaining slots fill in order. */
+.discard-pool::before {
+  content: "";
+  grid-area: 2 / 6 / 6 / 12;
+  pointer-events: none;
+}
 .center-area::before, .center-area::after {
   content: "";
   position: absolute;
@@ -83,7 +98,6 @@
 .hand-tile-wrapper { transition: transform .18s ease; }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) {
   .hand-tile-wrapper:not(.selected,.dragging):hover { transform: translateY(-6px); }
-  .turn-compass { transition: transform .38s ease; }
 }
 .hand-tile-wrapper.selected { transform: translateY(-13px); filter: drop-shadow(0 0 4px #ffda8c); }
 .hand-tile-wrapper.selected::after, .last-play::after {
@@ -152,7 +166,7 @@
 }
 .turn-compass {
   position: absolute; left: 50%; top: 50%; width: 86px; height: 86px;
-  transform: translate(-50%, -50%); border-radius: 50%;
+  translate: -50% -50%; border-radius: 50%; z-index: 8;
   border: 1px solid #ecd5934d; pointer-events: none;
 }
 .turn-compass::after {
@@ -160,9 +174,19 @@
   width: 8px; height: 8px; background: #f5cd80; rotate: 45deg;
   box-shadow: 0 0 9px #f6d17bb0;
 }
-.turn-compass.toward-1 { transform: translate(-50%, -50%) rotate(-90deg); }
-.turn-compass.toward-2 { transform: translate(-50%, -50%) rotate(180deg); }
-.turn-compass.toward-3 { transform: translate(-50%, -50%) rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .turn-compass { transition: rotate .38s ease; }
+  .turn-compass::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: 50%;
+    background: conic-gradient(#f9d88b, transparent 110deg);
+    mask-image: radial-gradient(closest-side, transparent 94%, black 97%);
+    animation: compass-sweep 3s linear infinite;
+  }
+}
+@keyframes compass-sweep { to { rotate: -360deg; } }
 .avatar-box.dealer::before {
   content: "庄"; position: absolute; top: -3px; right: -5px; z-index: 1;
   width: 17px; text-align: center; font: 700 12px/17px serif;

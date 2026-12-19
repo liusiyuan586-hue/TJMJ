@@ -307,7 +307,7 @@
         <div class="round-badge" v-show="gameState.gamePhase === 'PLAYING'">第 {{ gameState.roundNumber }}/{{ gameMode === 'multi' ? roomOptions.roundCount : 16 }} 局</div>
 
         <div class="center-area" v-show="gameState.gamePhase === 'PLAYING'">
-          <div class="turn-compass" aria-hidden="true" :class="'toward-' + ((gameState.currentPlayerIndex - mySeat() + 4) % 4)"></div>
+          <div class="turn-compass" aria-hidden="true" :style="{ rotate: compassAngle + 'deg' }"></div>
           <div class="dice-circle" :class="{ 'dice-rolling': diceRolling }">
             <img :src="getImg(`dice/${gameState.dice[0]}.png`)" class="dice" />
             <img :src="getImg(`dice/${gameState.dice[1]}.png`)" class="dice" />
@@ -320,8 +320,7 @@
           </div>
           <div class="discard-pool">
             <div v-for="(item, index) in gameState.discards" :key="index" 
-                 class="center-tile-wrapper" :class="{ 'gang-display-tile': item.gangDraw, 'last-play': index === gameState.discards.length - 1 }"
-                 :style="{ gridRow: getDiscardGridPos(index).row, gridColumn: getDiscardGridPos(index).col }">
+                 class="center-tile-wrapper" :class="{ 'gang-display-tile': item.gangDraw, 'last-play': index === gameState.discards.length - 1 }">
                <img :src="getImg('3d/lay_1.png')" class="center-tile-bg" />
                <img :src="getImg(`tiles/${item.value}.png`)" class="center-tile-face" />
             </div>
@@ -1041,21 +1040,6 @@ watch(() => actionState.isWaiting, (waiting) => {
     setTimeout(() => tuoguanPlay(), 500);
   }
 });
-
-const getDiscardGridPos = (index) => {
-  // 12列×6行网格，中央留空给骰子
-  let gridSpots = [];
-  for (let r = 1; r <= 6; r++) {
-     for (let c = 1; c <= 12; c++) {
-        // 中间6格留给骰子圈 (行3-4, 列5-8)
-        if ((r === 3 || r === 4) && (c >= 5 && c <= 8)) continue;
-        gridSpots.push({ row: r, col: c });
-     }
-  }
-  if (index < gridSpots.length) return gridSpots[index];
-  // 溢出时放到外围行
-  return { row: 6, col: (index % 12) + 1 };
-};
 
 const getFlatExposed = (pIndex) => {
   let flat = [];
@@ -2181,6 +2165,15 @@ const lockSingleGangShape = (playerIndex, hand) => {
 
 // 根据当前玩家座位，把绝对座位映射到显示方位
 const mySeat = () => gameMode.value === 'multi' ? netState.playerIndex : 0;
+// 累计逆时针角度，跨过自己座位或碰杠跳座时也保持同一旋向。
+const compassAngle = ref(0);
+watch(
+  () => (gameState.currentPlayerIndex - mySeat() + 4) % 4,
+  (direction, previous = 0) => {
+    compassAngle.value -= ((direction - previous + 4) % 4) * 90;
+  },
+  { immediate: true }
+);
 const seat = (dir) => (mySeat() + dir) % 4; // dir: 0=自己 1=下家 2=对家 3=上家
 
 const onTapTile = (index) => {
@@ -3189,7 +3182,6 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .niao-label { font-size: 10px; color: #ffd700; font-weight: bold; text-shadow: 0 0 5px #000; margin-top: 2px; white-space: nowrap; }
 
 /* 弃牌池：10列网格，带背景防重叠 */
-.discard-pool { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 5; display: grid; grid-template-columns: repeat(12, 26px); grid-template-rows: repeat(6, 38px); gap: 1px; justify-content: center; align-content: center; }
 .center-tile-wrapper { position: relative; width: 28px; height: 38px; z-index: 1; }
 .center-tile-bg { position: absolute; width: 100%; height: 100%; z-index: 0; }
 .center-tile-face { position: absolute; top: 3px; left: 50%; transform: translateX(-50%); width: 22px; height: 28px; z-index: 2; }

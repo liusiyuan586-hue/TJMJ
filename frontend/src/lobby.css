@@ -46,6 +46,11 @@
   color: #fff0cd;
 }
 .lobby-heading, .mode-actions, .difficulty-select { width: var(--menu); }
+@media (orientation: landscape) and (min-width: 621px) and (min-height: 651px) {
+  .mode-select-overlay:not(.classic) .mode-dialog:not(.choosing) {
+    padding-top: calc(78px - min(6vh, 60px));
+  }
+}
 .brand-kicker {
   display: flex;
   align-items: center;
