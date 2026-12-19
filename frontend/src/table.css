@@ -1,15 +1,19 @@
 /* The desk uses a fixed 960 × 533 coordinate system, scaled as one unit. */
+#game-wrapper:has(.mahjong-desk:not(.in-menu)) {
+  background: linear-gradient(#031411b8,#010f0de6), url('/guide/assets/tile-wall.webp') center / cover;
+}
 .mahjong-desk:not(.in-menu) {
   --brass: #f0cf8b;
   --night: #092826;
   --ivory: #fff4db;
   --edge: 1px solid #edcb8c4d;
   background:
-    radial-gradient(ellipse at 50% 47%, #297865cc, #0a322de6),
+    linear-gradient(136deg, #ffdc8b13 0%, transparent 24%, #e3dfa209 36%, transparent 38%),
+    radial-gradient(ellipse at 50% 45%, #347f61c9, #0c493cd9 56%, #052c28f5),
     repeating-linear-gradient(42deg, transparent 0 2px, #ffffff05 2px 3px),
     url('/guide/assets/mahjong-table.webp') left center / 295% auto;
-  border: 5px solid #503626;
-  box-shadow: 0 0 0 1px #976e45, 0 20px 65px #0009, inset 0 0 0 2px #c09b62, inset 0 0 48px #041411bc;
+  border: 5px solid #573424;
+  box-shadow: 0 0 0 1px #c69860, 0 4px 0 3px #281711, 0 20px 65px #000b, inset 0 0 0 2px #c09b62, inset 0 0 48px #041411bc;
 }
 .mahjong-desk:not(.in-menu)::before {
   content: ""; position: absolute; left: 50%; top: 48%; translate: -50% -50%;
@@ -40,13 +44,33 @@
 .turn-notice i { background: #99ebc3; border-radius: 50%; width: 7px; height: 7px; box-shadow: 0 0 0 4px #99ebc320; }
 .center-area { top: 48%; }
 .discard-pool { transform: scale(.84); }
-.dice-circle { border: 1px solid #dbc38a91; box-shadow: inset 0 0 0 4px #123a33, 0 0 0 4px #ecd5a41c, 0 4px 12px #04271cc4; }
-.dice { width: 23px; height: 23px; }
+.center-area::before, .center-area::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 139px;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border: 1px solid #f1d59429;
+  border-radius: 15% 50%;
+  box-shadow: 0 0 0 4px #edcf8f08, inset 0 0 0 4px #edcf8f08;
+  pointer-events: none;
+}
+.center-area::after { rotate: 90deg; }
+.dice-circle {
+  border: 1px solid #d1b579;
+  background: radial-gradient(circle at 50% 70%,#225546,#051d18);
+  box-shadow: inset 0 0 0 3px #123a33, inset 0 0 0 4px #d8ba754f, 0 0 0 4px #14261e88, 0 5px 12px #04271cc4;
+}
+.dice { width: 23px; height: 23px; filter: drop-shadow(0 3px 2px #0008); }
+.dice:first-child { rotate: -14deg; }
+.dice:last-child { rotate: 12deg; }
 .walls-container { top: 48%; }
 .wall-top { top: -5px; }
 .wall-bottom { bottom: -9px; }
 .wall, .hand-tiles-top, .hand-tiles-left, .hand-tiles-right { filter: drop-shadow(0 4px 3px #021d1999); }
-.wall-stack-wrapper img:not(.di-face), .tile-back-side, .tile-back-top { filter: hue-rotate(83deg) saturate(.51) brightness(.86); }
+.wall-stack-wrapper img:not(.di-face), .tile-back-side, .tile-back-top { filter: hue-rotate(63deg) saturate(.55) brightness(.76) contrast(1.12); }
 .player-top, .player-left, .player-right, .player-bottom { z-index: 4; }
 .player-top { top: 13px; }
 .player-left, .player-right { gap: 13px; }
@@ -57,6 +81,10 @@
 .name { max-width: 58px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ivory); }
 .hand-tiles-bottom { filter: drop-shadow(0 5px 3px #021610aa); }
 .hand-tile-wrapper { transition: transform .18s ease; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .hand-tile-wrapper:not(.selected,.dragging):hover { transform: translateY(-6px); }
+  .turn-compass { transition: transform .38s ease; }
+}
 .hand-tile-wrapper.selected { transform: translateY(-13px); filter: drop-shadow(0 0 4px #ffda8c); }
 .hand-tile-wrapper.selected::after, .last-play::after {
   content: ""; position: absolute; inset: 0; border: 2px solid #ffcf69; border-radius: 5px; z-index: 4;

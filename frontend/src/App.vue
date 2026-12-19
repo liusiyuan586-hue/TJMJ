@@ -63,17 +63,28 @@
         </div>
 
         <!-- 模式选择 -->
-        <div class="mode-select-overlay" v-if="isInMenu">
-          <div class="mode-dialog">
-            <div class="brand-mark" aria-hidden="true"><span>桃</span></div>
-            <div class="brand-kicker">TAOJIANG · MAHJONG</div>
-            <h2>桃江麻将</h2>
-            <p class="mode-subtitle">一方牌桌，四方好友</p>
+        <div class="mode-select-overlay" v-if="isInMenu" :class="{ classic: classicLobby }">
+          <div v-if="!classicLobby" class="lobby-photo" aria-hidden="true"></div>
+          <div class="mode-dialog" :class="{ choosing: showDifficultySelect }">
+            <header class="lobby-heading">
+              <div v-if="classicLobby" class="brand-mark" aria-hidden="true"><span>桃</span></div>
+              <div class="brand-kicker">TAOJIANG · MAHJONG</div>
+              <h2>桃江麻将<span v-if="!classicLobby" aria-hidden="true">桃江</span></h2>
+              <p class="mode-subtitle">一方牌桌，四方好友</p>
+            </header>
             <div class="mode-actions" v-if="!showDifficultySelect">
-              <button class="mode-btn primary" @click="showDifficultySelect = true"><span class="mode-icon">单</span><span class="mode-copy"><strong>单机模式</strong><small>选择难度 · 挑战 NPC</small></span><span class="mode-arrow">›</span></button>
-              <button class="mode-btn" @click="enterGame('multi')"><span class="mode-icon">联</span><span class="mode-copy"><strong>联机模式</strong><small>创建房间 · 好友同乐</small></span><span class="mode-arrow">›</span></button>
-              <button class="mode-btn" @click="enterGame('spectate')"><span class="mode-icon">观</span><span class="mode-copy"><strong>观战模式</strong><small>输入房号 · 沉浸观局</small></span><span class="mode-arrow">›</span></button>
-              <button class="mode-btn test-mode-btn" @click="enterGame('test')" disabled title="其他玩法暂未开放"><span class="mode-icon">新</span><span class="mode-copy"><strong>其他玩法</strong><small>更多玩法敬请期待</small></span><span class="mode-status">筹备中</span></button>
+              <button v-for="mode in lobbyModes" :key="mode.id" class="mode-btn"
+                :class="{ primary: mode.id === 'single' }"
+                @click="mode.id === 'single' ? showDifficultySelect = true : enterGame(mode.id)">
+                <img :alt="mode.face" :src="BASE + 'guide/assets/tiles/' + mode.tile + '.png'" />
+                <span class="mode-copy"><strong>{{ mode.name }}</strong><small>{{ mode.hint }}</small></span>
+                <span class="mode-arrow" aria-hidden="true">→</span>
+              </button>
+              <button class="mode-btn" disabled>
+                <img alt="红中" :src="BASE + 'images/red-dragon.svg'" />
+                <span class="mode-copy"><strong>其他玩法</strong><small>更多玩法敬请期待</small></span>
+                <span class="mode-status">筹备中</span>
+              </button>
             </div>
             <div class="difficulty-select" v-else>
               <div class="difficulty-title">选择 NPC 难度</div>
@@ -91,16 +102,20 @@
             </div>
             <div class="info-links">
               <a class="info-link" :href="`${BASE}docs/TJMJ_CN.pdf`" target="_blank">技术文档</a>
-              <a class="info-link" @click="openInfo('video')">演示视频</a>
-              <a class="info-link" @click="openInfo('disclaimer')">使用协议</a>
+              <button class="info-link" @click="openInfo('video')">演示视频</button>
+              <button class="info-link" @click="openInfo('disclaimer')">使用协议</button>
             </div>
             <!-- 底部图标栏 -->
             <div class="bottom-icons">
-              <button class="icon-btn" @click.stop="toggleMusic" :title="musicPlaying ? '暂停音乐' : '播放音乐'">{{ musicPlaying ? '🔊' : '🔇' }}</button>
+              <button class="icon-btn theme-switch" @click="toggleLobbyTheme"
+                :aria-label="classicLobby ? '切换到光影大厅' : '切换到经典大厅'">
+                <span aria-hidden="true">⇄</span>{{ classicLobby ? '光影大厅' : '经典大厅' }}
+              </button>
+              <button class="icon-btn" @click.stop="toggleMusic" :title="musicPlaying ? '暂停音乐' : '播放音乐'"><span class="sound-bars" :class="{ playing: musicPlaying }" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button>
               <a class="icon-btn" href="https://github.com/liusiyuan586-hue/TJMJ" target="_blank" rel="noopener" title="GitHub 仓库" aria-label="GitHub 仓库" @click.stop>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
               </a>
-              <a class="icon-btn" :href="`${BASE}guide/`" target="_blank" rel="noopener" title="桃江麻将介绍" aria-label="桃江麻将介绍" @click.stop style="font-size:12px;">🏠</a>
+              <a class="icon-btn" :href="`${BASE}guide/`" target="_blank" rel="noopener" title="桃江麻将介绍" @click.stop>玩法图解 ↗</a>
             </div>
           </div>
         </div>
@@ -668,6 +683,23 @@ const gameMode = ref('single'); // 'single' | 'multi' | 'spectate'
 // 是否在主菜单（控制移动端 CSS 旋转：菜单竖屏，其余横屏）
 const isInMenu = ref(true);
 const showDifficultySelect = ref(false);
+const lobbyThemeKey = 'tj-lobby-theme';
+const classicLobby = ref(false);
+try {
+  classicLobby.value = localStorage.getItem(lobbyThemeKey) === 'classic';
+} catch { /* Storage may be unavailable in private browsing. */ }
+
+function toggleLobbyTheme() {
+  classicLobby.value = !classicLobby.value;
+  try {
+    localStorage.setItem(lobbyThemeKey, classicLobby.value ? 'classic' : 'photo');
+  } catch { /* Keep the choice for this session. */ }
+}
+const lobbyModes = [
+  { id: 'single', name: '单机模式', hint: '选择难度 · 挑战 NPC', tile: 'wan-1', face: '一万' },
+  { id: 'multi', name: '联机模式', hint: '创建房间 · 好友同乐', tile: 'tong-1', face: '一筒' },
+  { id: 'spectate', name: '观战模式', hint: '输入房号 · 沉浸观局', tile: 'tiao-1', face: '一条' },
+];
 const difficultyOptions = [
   { value: 'easy', label: '简单', description: '只看当前手牌，带少量随机选择' },
   { value: 'normal', label: '普通', description: '分析听牌、进张、特殊牌型与基础风险' },
@@ -1195,8 +1227,8 @@ const updateGameScale = () => {
     desk.style.marginTop = '-266.5px';
     desk.style.transform = `rotate(90deg) scale(${s})`;
     desk.style.transformOrigin = 'center center';
-  } else if (isPortrait) {
-    // 手机竖屏主菜单：恢复正常流
+  } else if (isInMenu.value) {
+    // 大厅由 CSS 根据视口布局
     desk.style.position = '';
     desk.style.top = '';
     desk.style.left = '';
@@ -1485,6 +1517,7 @@ onMounted(async () => {
     stopMusic();
     gameMode.value = 'multi';
     isInMenu.value = false;
+    updateGameScale();
     lockLandscape();
     autoConnecting.value = true;
     multiState.playerName = params.get('name') || '测试玩家';
@@ -2929,56 +2962,6 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .btn-ready:active { transform: scale(0.95); }
 
 /* 模式选择 + 联机大厅 */
-.mode-select-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(10,60,30,0.92); display: flex; justify-content: center; align-items: center; z-index: 999; }
-.mode-dialog { text-align: center; color: white; position: relative; overflow: hidden; transform: scale(1.1); margin-top: 2%; }
-.mode-dialog h2 { font-size: 36px; margin-bottom: 18px; color: #4CAF50; font-family: 'Microsoft YaHei', '微软雅黑', sans-serif; font-weight: bold; }
-.mode-btn { display: block; width: 260px; margin: 8px auto; padding: 14px; font-size: 18px; font-weight: bold; border: 2px solid #555; border-radius: 16px; cursor: pointer; background: rgba(255,255,255,0.1); color: white; transition: 0.2s; }
-.mode-btn:hover { background: rgba(255,255,255,0.2); border-color: #ffd700; }
-.mode-btn:active { background: rgba(255,255,255,0.3); transform: scale(0.95); }
-.mode-btn:disabled { background: rgba(255,255,255,0.03); border-color: #333; color: #555; cursor: not-allowed; }
-
-/* 移动端主菜单：竖屏大字大按钮 */
-@media screen and (max-width: 1024px) and (orientation: portrait) {
-  .mode-select-overlay {
-    /* 主菜单不旋转，正常竖屏显示 */
-  }
-  .mode-dialog {
-    transform: none;
-    padding: 20px;
-  }
-  .mode-dialog h2 {
-    font-size: 48px;
-    margin-bottom: 40px;
-  }
-  .mode-btn {
-    width: 80vw;
-    max-width: 360px;
-    padding: 18px;
-    font-size: 22px;
-    margin: 16px auto;
-    border-radius: 20px;
-  }
-  .anime-emoji {
-    font-size: 48px;
-  }
-}
-
-/* 赛博动画 */
-.mode-anime { display: flex; justify-content: center; gap: 12px; margin-bottom: 20px; }
-.anime-emoji { font-size: 36px; display: inline-block; animation: cyberDance 1.5s ease-in-out infinite; }
-.anime-emoji.a1 { animation-delay: 0s; }
-.anime-emoji.a2 { animation-delay: 0.2s; }
-.anime-emoji.a3 { animation-delay: 0.4s; }
-.anime-emoji.a4 { animation-delay: 0.6s; }
-.anime-emoji.a5 { animation-delay: 0.8s; }
-.anime-emoji.a6 { animation-delay: 1.0s; }
-@keyframes cyberDance {
-  0%, 100% { transform: translateY(0) scale(1); opacity: 0.8; }
-  25%  { transform: translateY(-12px) scale(1.2); opacity: 1; }
-  50%  { transform: translateY(0) scale(0.9) rotate(-5deg); opacity: 0.7; }
-  75%  { transform: translateY(-8px) scale(1.15) rotate(5deg); opacity: 1; }
-}
-
 /* 首页底部教程链接 */
 .info-links { display: flex; justify-content: center; gap: 28px; margin-top: 10px; width: 100%; }
 .info-link { font-size: 13px; color: #aaa; cursor: pointer; text-decoration: none; transition: color 0.2s; white-space: nowrap; }
@@ -3333,39 +3316,6 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .mahjong-desk::after { content: ''; position: absolute; inset: 8px; border: 1px solid rgba(226,190,121,.22); border-radius: 11px; pointer-events: none; z-index: 0; }
 .mahjong-desk.in-menu { border-color: transparent; box-shadow: none; background: transparent; }
 .mahjong-desk.in-menu::after { display: none; }
-.mode-select-overlay { background: radial-gradient(circle at 20% 20%, rgba(202,157,81,.12), transparent 23%), radial-gradient(circle at 80% 76%, rgba(55,138,94,.18), transparent 27%); }
-.mode-dialog { width: 390px; padding: 28px 34px 20px; box-sizing: border-box; margin-top: 0; transform: none; background: linear-gradient(155deg, rgba(23,46,37,.97), rgba(8,22,17,.98)); border: 1px solid rgba(226,190,121,.42); border-radius: 26px; box-shadow: 0 24px 70px rgba(0,0,0,.52), inset 0 1px rgba(255,255,255,.07); }
-.brand-mark { width: 46px; height: 46px; margin: 0 auto 8px; display: grid; place-items: center; border: 1px solid #d9b36c; border-radius: 14px; transform: rotate(45deg); background: linear-gradient(145deg, #bf3d32, #7e201d); box-shadow: 0 8px 22px rgba(116,25,22,.4); }
-.brand-mark span { transform: rotate(-45deg); color: #f8e5b8; font: 700 23px/1 'STKaiti','KaiTi',serif; }
-.brand-kicker { color: #b99a61; font-size: 9px; letter-spacing: 3px; margin-top: 11px; }
-.mode-dialog h2 { color: #f7e8c4; font: 700 34px/1.2 'STKaiti','KaiTi','Microsoft YaHei',serif; letter-spacing: 7px; margin: 3px 0 2px; text-shadow: 0 2px 12px rgba(0,0,0,.4); }
-.mode-subtitle { margin: 0 0 14px; color: #8fa79b; font-size: 12px; letter-spacing: 3px; }
-.mode-actions { display: grid; gap: 7px; }
-.difficulty-select { display: grid; gap: 7px; }
-.difficulty-title { color: #e5c67e; font-size: 16px; font-weight: 800; margin-bottom: 3px; text-align: center; }
-.difficulty-btn { width: 100%; min-height: 55px; padding: 8px 13px; display: flex; align-items: center; justify-content: space-between; text-align: left; color: #f4ead2; border: 1px solid rgba(218,184,116,.18); border-radius: 14px; background: rgba(255,255,255,.035); cursor: pointer; transition: .2s ease; }
-.difficulty-btn span:first-child { display: grid; gap: 2px; }
-.difficulty-btn strong { font-size: 15px; }
-.difficulty-btn small { color: rgba(244,234,210,.62); font-size: 11px; }
-.difficulty-btn:hover, .difficulty-btn.selected { border-color: rgba(114,186,137,.65); background: rgba(42,116,79,.28); transform: translateY(-1px); }
-.difficulty-back { margin-top: 3px; padding: 7px; border: 0; color: rgba(244,234,210,.68); background: transparent; cursor: pointer; }
-.difficulty-back:hover { color: #e5c67e; }
-.mode-btn { width: 100%; min-height: 55px; margin: 0; padding: 8px 12px; display: flex; align-items: center; gap: 12px; text-align: left; color: #f4ead2; border: 1px solid rgba(218,184,116,.18); border-radius: 14px; background: rgba(255,255,255,.035); box-shadow: inset 0 1px rgba(255,255,255,.025); transition: .22s ease; }
-.mode-btn:hover { transform: translateY(-2px); border-color: rgba(226,190,121,.65); background: rgba(218,184,116,.09); box-shadow: 0 10px 22px rgba(0,0,0,.22); }
-.mode-btn:active { transform: translateY(0) scale(.99); }
-.mode-btn.primary { background: linear-gradient(110deg, rgba(42,116,79,.46), rgba(28,73,53,.42)); border-color: rgba(114,186,137,.45); }
-.mode-icon { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; border-radius: 10px; background: #234e3b; color: #e5c47f; border: 1px solid rgba(229,196,127,.25); font-family: 'STKaiti','KaiTi',serif; }
-.mode-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; }
-.mode-copy strong { font-size: 15px; letter-spacing: 1px; }
-.mode-copy small { color: #81998e; font-size: 10px; font-weight: 400; letter-spacing: .5px; }
-.mode-arrow { color: #d9b36c; font-size: 24px; font-weight: 300; }
-.mode-status { color: #6f8178; font-size: 10px; padding: 3px 7px; border: 1px solid #394d43; border-radius: 10px; }
-.mode-btn:disabled { opacity: .46; background: rgba(255,255,255,.02); border-color: rgba(255,255,255,.06); }
-.info-links { gap: 18px; margin-top: 13px; }
-.info-link { color: #778b82; font-size: 11px; }
-.bottom-icons { margin-top: 4px; }
-.icon-btn { color: #71847b; }
-
 .avatar-box { opacity: .82; padding: 5px 4px; border-radius: 12px; background: rgba(4,18,13,.34); backdrop-filter: blur(4px); }
 .avatar-img { border-color: rgba(229,196,127,.38); border-radius: 10px; box-shadow: 0 5px 12px rgba(0,0,0,.28); }
 .active-glow { opacity: 1; background: rgba(19,69,48,.75); }
@@ -3412,11 +3362,10 @@ input, button, .clickable, .action-btn.active, .emoji-option { cursor: pointer; 
 .lobby-btn.create { background: linear-gradient(135deg, #3b8a61, #246545); }
 .lobby-btn.join { background: linear-gradient(135deg, #bf9144, #8b6127); }
 @media screen and (max-width: 520px) {
-  .mode-dialog { width: min(88vw, 390px); padding: 24px 20px 18px; border-radius: 22px; }
-  .mode-dialog h2 { font-size: 29px; }
-  .mode-btn { min-height: 53px; }
   .create-room-dialog { width: calc(100vw - 20px); padding: 12px; }
   .create-room-dialog .room-rules-card { column-gap: 12px; padding: 8px 10px; }
 }
 </style>
 <style scoped src="./table.css"></style>
+
+<style scoped src="./lobby.css"></style>
