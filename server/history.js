@@ -19,7 +19,9 @@ async function request(query, row) {
   const response = await fetch(url, {
     method: row ? 'POST' : 'GET',
     headers: {
-      apikey: secret, Authorization: 'Bearer ' + secret,
+      apikey: secret,
+      // Only legacy service_role keys are JWTs.
+      ...(secret.startsWith('sb_secret_') ? {} : { Authorization: 'Bearer ' + secret }),
       'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal',
     },
     body: row ? JSON.stringify(row) : undefined,

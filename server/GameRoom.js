@@ -265,14 +265,12 @@ export class GameRoom {
 
   // === 玩家操作 ===
   handleDiscard(playerIndex, tile, source = 'unknown') {
-    console.log(`[服务器] handleDiscard: p${playerIndex} tile=${tile} curP=${this.currentPlayerIndex} pending=${!!this.pendingActions} handLen=${this.hands[playerIndex]?.length}`);
     if (playerIndex !== this.currentPlayerIndex) { console.log('[服务器] 不是你的回合!'); return; }
     if (this.pendingActions || this.pendingGangDraw) { console.log('[服务器] 有待处理动作!'); return; }
 
     const hand = this.hands[playerIndex];
     if (hand.length % 3 !== 2) { console.log('[服务器] 当前手牌数量不允许出牌'); return; }
     const idx = hand.indexOf(tile);
-    console.log(`[服务器] hand中查找${tile}: idx=${idx}, hand前5=[${hand.slice(0,5)}]`);
     if (idx === -1) { console.log('[服务器] 手牌中找不到该牌!'); return; }
     const locked = this.tingLocks[playerIndex] || this.gangLocks[playerIndex];
     if (locked && this.lastDrawnTiles[playerIndex] != null && tile !== this.lastDrawnTiles[playerIndex]) {
@@ -287,7 +285,6 @@ export class GameRoom {
     this.discards.push({ value: tile, from: playerIndex });
     this.lastDiscard = { tile, fromPlayer: playerIndex };
     this.record('discard', playerIndex, tile, locked ? 'forced' : source);
-    console.log(`[服务器] 玩家${playerIndex} 打出 ${tile}, 弃牌池共 ${this.discards.length} 张`);
     this.broadcastPublic(); // 立即同步弃牌
 
     // 检查其他人能否拦截
@@ -349,7 +346,6 @@ export class GameRoom {
         return;
       }
       if (this.pendingGangDraw) { this.sendTo(playerIndex, { type: 'error', message: '请先完成开杠选牌' }); return; }
-      console.log(`[服务器] handleAction: p${playerIndex} ${actionType} combo=${combo} pending=${!!this.pendingActions}`);
       const pa = this.pendingActions;
       if (pa?.respondedPlayers?.has(playerIndex)) {
         this.sendTo(playerIndex, { type: 'error', message: '本次操作已经提交，请勿重复点击' });
@@ -582,7 +578,6 @@ export class GameRoom {
       return;
     }
 
-    console.log(`[服务器] resolveActions: results=${JSON.stringify(actionResults)} actions=${JSON.stringify(actions)}`);
     const pengResult = nearest(actionResults.filter(r => r.action === 'peng' && actions.peng.includes(r.player)));
     if (pengResult) {
       console.log(`[服务器] 执行碰: p${pengResult.player} tile=${this.lastDiscard?.tile}`);
@@ -886,7 +881,6 @@ export class GameRoom {
 
   executeChi(playerIndex, tile, combo) {
     const hand = this.hands[playerIndex];
-    console.log(`[服务器] executeChi: p${playerIndex} tile=${tile} combo=[${combo}] hand=[${hand}]`);
     if (!combo || combo.length !== 2) { console.log('[服务器] chi combo无效'); return; }
     for (const t of combo) {
       const idx = hand.indexOf(t);
@@ -1088,8 +1082,6 @@ export class GameRoom {
 
   // === 状态广播 ===
   broadcastPublic() {
-    const online = this.players.filter(p => p.ws.readyState === 1).length;
-    console.log(`[服务器] 广播状态: ${online}/${this.players.length} 在线 + ${this.observers.length}观战, 弃牌${this.discards.length}张`);
     this.players.forEach((_, i) => {
       this.sendTo(i, {
         type: 'game_state',

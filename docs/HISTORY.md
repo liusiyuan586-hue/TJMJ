@@ -13,7 +13,7 @@
 ## 部署检查
 
 1. 在目标 Supabase 项目的 SQL Editor 执行 [history.sql](../server/history.sql)。表启用 RLS，仅供服务端读写。请在测试项目先验证，不要把服务密钥写入仓库、浏览器或任何 VITE_ 变量。
-2. Railway 服务根目录选择 server，使用 Node.js 22 或更新版，沿用 railway.json。仅在服务端设置 SUPABASE_URL（项目根地址）和 SUPABASE_SERVICE_ROLE_KEY（service_role JWT）。先在测试环境部署功能分支，避免影响现有玩家。保持单实例运行，游戏房间仍在内存中。
+2. Railway 服务根目录选择 server，使用 Node.js 22 或更新版，沿用 railway.json。仅在服务端设置 SUPABASE_URL（项目根地址）和 SUPABASE_SERVICE_ROLE_KEY（仅后端使用的 sb_secret_ 密钥或旧版 service_role JWT）。先在测试环境部署功能分支，避免影响现有玩家。保持单实例运行，游戏房间仍在内存中。
 3. 前端构建变量 VITE_WS_URL 指向配套服务的 wss:// 地址。Pages 工作流在 main 上自动发布。前端构建需要检出整个仓库，因为回放模块由前后端共享。
 4. 四个独立浏览器配置参局，完成结算并刷新历史，确认每人能看到同一局及本人分差。第五个浏览器不能查询到这局。在 Supabase 确认仅有一行记录。停用云端后验证离线副本。上线前检查两家服务的用量和费用设置。
 

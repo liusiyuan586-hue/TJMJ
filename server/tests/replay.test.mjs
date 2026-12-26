@@ -80,8 +80,10 @@ test('Supabase REST stores one compressed round and filters both reads by partic
   process.env.SUPABASE_URL = 'https://example.invalid';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test';
   let row;
+  const headers = [];
   const queries = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
+    headers.push(init.headers);
     assert.equal(url.pathname, '/rest/v1/tjmj_rounds');
     if (init.method === 'POST') {
       row = JSON.parse(init.body);
@@ -106,4 +108,9 @@ test('Supabase REST stores one compressed round and filters both reads by partic
   assert.ok(queries.every(q => q.get('owners') === 'cs.{' + owner + '}'));
   assert.ok((await lookup('b'.repeat(64), record.id)).error);
   assert.deepEqual((await lookup('b'.repeat(64))).list, []);
+  assert.equal(headers[0].Authorization, 'Bearer test');
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'sb_secret_example';
+  await lookup(key);
+  assert.equal(headers.at(-1).apikey, 'sb_secret_example');
+  assert.equal(headers.at(-1).Authorization, undefined);
 });
