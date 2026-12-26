@@ -3,6 +3,7 @@ import { ref, shallowRef, computed, nextTick, onMounted, onUnmounted } from 'vue
 import { localRounds, cloud, storageError, profileId } from '../history.js';
 import { samples } from '../../../server/replay.js';
 import StatsPanel from './StatsPanel.vue';
+import TrainingLibrary from './TrainingLibrary.vue';
 import { responseLines } from '../playStyle.js';
 
 defineEmits(['close']);
@@ -10,8 +11,9 @@ const dialog = ref();
 const rows = shallowRef([]);
 const local = shallowRef([]);
 const localStatus = ref('');
+const readingLocal = ref(false);
 const tab = ref('history');
-const tabs = { history: '对局记录', overview: '战绩概览', style: '打法风格分析' };
+const tabs = { history: '对局记录', overview: '战绩概览', style: '打法风格分析', library: '样本库' };
 const visitedStats = ref(false);
 let listScroll = 0;
 function changeMode(key) {
@@ -24,7 +26,7 @@ function switchTab(key) {
   if (tab.value === key) return;
   pause();
   if (tab.value === 'history' && !record.value) listScroll = dialog.value.scrollTop;
-  if (key !== 'history') visitedStats.value = true;
+  if (key === 'overview' || key === 'style') visitedStats.value = true;
   tab.value = key;
   nextTick(() => { dialog.value.scrollTop = key === 'history' && !record.value ? listScroll : 0; });
 }
@@ -66,13 +68,14 @@ async function refresh() {
   message.value = '';
   status.value = '正在读取…';
   localStatus.value = '正在读取本机牌谱…';
+  readingLocal.value = true;
   try {
     local.value = await localRounds();
     localStatus.value = '';
   } catch {
     local.value = [];
     localStatus.value = message.value = '无法读取本机存储';
-  }
+  } finally { readingLocal.value = false; }
   const merged = new Map([...local.value].reverse().map(r => [r.id, r]));
   rows.value = [...merged.values()];
   status.value = '正在查询云端…';
@@ -145,7 +148,9 @@ onUnmounted(pause);
         <button v-if="tab === 'history'" :disabled="busy" @click="refresh">刷新</button>
       </nav>
       <p v-if="storageError">{{ storageError }}</p>
-      <StatsPanel v-if="visitedStats" v-show="tab !== 'history'" :local="local" :status="localStatus"
+      <p v-if="tab === 'library' && readingLocal">{{ localStatus }}</p>
+      <TrainingLibrary v-else-if="tab === 'library'" :local="local" :mode="filter" :status="localStatus" />
+      <StatsPanel v-if="visitedStats" v-show="tab === 'overview' || tab === 'style'" :local="local" :status="localStatus"
         :mode="filter" :show-style="tab === 'style'" />
       <template v-if="tab === 'history'">
         <template v-if="!record">
@@ -241,6 +246,9 @@ summary { cursor:pointer; }
 .top { position:sticky; top:-14px; z-index:2; padding-top:12px; margin-top:-12px; background:#092c24; }
 .views { border-bottom:1px solid #ffffff20; }
 .views button { flex:1; border:0; border-radius:0; background:transparent; color:#bdd6cb; padding-inline:0; }
+.views button:nth-child(3) { flex:1.45; }
+.views button:last-child { flex:.8; }
+@media(max-width:380px){ .views { gap:1px; font-size:12px; } }
 .views button[aria-pressed=true] { color:#ffda8e; background:transparent; box-shadow:inset 0 -2px #ffda8e; }
 .modes button[aria-pressed] { flex:1; }
 .modes button[aria-pressed=true] { background:#f3d299; color:#18352c; }

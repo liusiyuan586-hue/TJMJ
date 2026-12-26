@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { personalRound, statistics } from '../stats.js';
 import { actions } from '../playStyle.js';
+import Portrait from './Portrait.vue';
 
 const props = defineProps({ local: Array, mode: String, showStyle: Boolean, status: String });
 const rounds = computed(() => props.local.map(personalRound));
@@ -43,6 +44,7 @@ const chart = computed(() => {
       <p>完成一局并结算后，回到这里查看战绩和出牌样本。</p>
     </section>
     <template v-else-if="showStyle">
+      <Portrait :data="stats.profile" />
       <section>
         <h3>常见胡牌类型 <small>{{ stats.count }} 局中胡牌 {{ stats.wins }} 局</small></h3>
         <div v-for="[name,n] in types" :key="name" class="bar">
@@ -81,7 +83,7 @@ const chart = computed(() => {
         </template>
         <p v-else>暂无有效自主出牌，托管和强制摸打不计入分析。</p>
       </section>
-      <p>「—」表示没有可比较的机会。响应样本仅保存在本机，可在「对局记录」中单独导出。</p>
+      <p>「—」表示没有可比较的机会。打开「样本库」可查看跨局累计画像与听牌质量。</p>
     </template>
     <template v-else>
       <section>
@@ -123,7 +125,7 @@ const chart = computed(() => {
         <h3>训练样本 <span>{{ stats.samples }} 条</span></h3>
         <p>有效出牌来自 {{ stats.sampledRounds }} 局 · 单机 {{ stats.single }} 条 · 联机 {{ stats.multi }} 条</p>
         <p>另有 {{ styleData.responses }} 条手动响应样本，含 {{ styleData.passes }} 次过。</p>
-        <p>仅统计本人有多种选择的自主出牌。可在「对局记录」导出，尚未用于自动训练。</p>
+        <p>此处仅统计所选牌局。打开「样本库」可查看长期累计、导出和备份。尚未自动训练模型。</p>
       </section>
     </template>
     <p>仅统计本机保存的最近 100 局，按模式筛选后取所选局数。<template v-if="!showStyle">战绩比率以所选已结算局数为分母，放炮含抢杠等单人赔付，一炮多响只计一局。</template></p>

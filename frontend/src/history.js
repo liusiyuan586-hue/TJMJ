@@ -1,5 +1,7 @@
 import { historyKey, WS_URL } from './network/client.js';
 import { summary } from '../../server/replay.js';
+import { archiveRows, addRounds } from './training.js';
+import { trainingRound } from './portrait.js';
 
 // Keep the export label independent of both room identity and the history access credential.
 export function profileId() {
@@ -32,15 +34,36 @@ async function transaction(mode, run) {
   });
 }
 
+export let trainingError = '';
+let migrated;
+export function syncTraining(rows) {
+  return migrated ??= (async () => {
+    try {
+      await archiveRows(rows ?? await localRounds());
+      trainingError = '';
+    } catch {
+      migrated = null;
+      trainingError = '样本库同步失败，请检查本机存储空间后重试';
+    }
+  })();
+}
+
 export async function saveReplay(replay, seat, responses = []) {
   try {
     // Serialize Vue proxies before IndexedDB structured cloning.
     const row = JSON.parse(JSON.stringify({ ...summary(replay), seat, replay, responses }));
+    // Start reading the previous 100 before eviction. Replay saving must still
+    // work if the independent sample store is unavailable.
+    const archive = syncTraining().then(() => addRounds([trainingRound(row)])).catch(() => {
+      migrated = null;
+      trainingError = '本局样本未入库，请检查本机存储空间后重试';
+    });
     await transaction('readwrite', store => {
       store.put(row);
       const keys = store.index('ended').getAllKeys();
       keys.onsuccess = () => keys.result.slice(0, -100).forEach(id => store.delete(id));
     });
+    await archive;
   } catch {
     storageError = '本机存储不可用或已满，部分牌局未保存';
   }
