@@ -16,6 +16,8 @@ const message = ref('');
 const busy = ref(false);
 const record = computed(() => selected.value?.replay);
 const current = computed(() => record.value.frames[index.value]);
+// 与牌桌理牌顺序一致，只排序展示副本，保留牌谱中的摸牌顺序。
+const sortedHands = computed(() => current.value.hands.map(hand => [...hand].sort((a, b) => a - b)));
 const last = computed(() => record.value.frames.length - 1);
 const visible = computed(() => rows.value.filter(r => !filter.value || filter.value === r.mode));
 const actions = {
@@ -25,7 +27,7 @@ const actions = {
   hu: '胡', falseHu: '诈胡', drawGame: '流局', drag: '地胡带拖',
 };
 const mode = row => row.mode === 'single' ? '单机' : '联机';
-const tile = t => t ? t % 10 + ['','万','条','筒'][Math.floor(t / 10)] : '';
+const tile = t => t ? t % 10 + ['', '万', '筒', '条'][Math.floor(t / 10)] : '';
 const points = n => n > 0 ? '+' + n : n;
 const face = t => import.meta.env.BASE_URL + 'images/tiles/' + t + '.png';
 const result = r => r.falseHu != null ? r.names[r.falseHu] + ' 诈胡'
@@ -121,7 +123,7 @@ onUnmounted(pause);
       </template>
       <template v-else>
         <p>庄家 {{ record.names[record.dealerIndex] }}　地 {{ tile(record.diTile) }}　王 {{ tile(record.wangTile) }}　余 {{ current.remaining }} 张</p>
-        <section v-for="(hand,i) in current.hands" :key="i" :class="{ active: current.actor === i }">
+        <section v-for="(hand,i) in sortedHands" :key="i" :class="{ active: current.actor === i }">
           <b>{{ record.names[i] }}{{ i === selected.seat ? '（我）' : '' }}{{ current.ting[i] ? ' · 听' : '' }}</b>
           <span v-if="index === last">　{{ points(record.changes[i]) }} 分</span>
           <div>
