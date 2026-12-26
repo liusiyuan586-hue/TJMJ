@@ -82,7 +82,7 @@
               </button>
               <button class="mode-btn" @click="showHistory = true">
                 <img alt="" :src="BASE + 'images/red-dragon.svg'" />
-                <span class="mode-copy"><strong>对局记录与我的数据</strong><small>逐步回放 · 战绩概览 · 打法风格</small></span>
+                <span class="mode-copy"><strong>我的数据</strong><small>逐步回放 · 战绩概览 · 打法风格</small></span>
                 <span class="mode-arrow" aria-hidden="true">→</span>
               </button>
             </div>
