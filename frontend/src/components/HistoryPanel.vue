@@ -163,6 +163,23 @@ onUnmounted(pause);
 <style scoped>
 .archive { margin:auto; width:min(760px,95vw); max-height:94dvh; overflow:auto; box-sizing:border-box; padding:14px; border:1px solid #bb995e; border-radius:18px; background:#092c24; color:#f6edd7; font:15px/1.5 system-ui; text-align:left; }
 .archive::backdrop { background:#021510d9; }
+.archive {
+  color-scheme: dark;
+  scrollbar-width: thin;
+  scrollbar-color: #568677 #092c24;
+}
+@supports selector(::-webkit-scrollbar) {
+  .archive { scrollbar-width: auto; scrollbar-color: auto; }
+  .archive::-webkit-scrollbar { width: 10px; }
+  .archive::-webkit-scrollbar-track { background: #092c24; }
+  .archive::-webkit-scrollbar-thumb {
+    background: #568677;
+    border: 2px solid #092c24;
+    border-radius: 10px;
+  }
+  .archive::-webkit-scrollbar-thumb:hover { background: #bb995e; }
+  .archive::-webkit-scrollbar-button { display: none; }
+}
 header,nav,.entry { display:flex; align-items:center; justify-content:space-between; gap:5px; }
 strong,b { color:#ffda8e; }
 strong { font-size:20px; }
