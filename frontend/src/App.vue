@@ -80,10 +80,10 @@
                 <span class="mode-copy"><strong>{{ mode.name }}</strong><small>{{ mode.hint }}</small></span>
                 <span class="mode-arrow" aria-hidden="true">→</span>
               </button>
-              <button class="mode-btn" disabled>
+              <button class="mode-btn" @click="showHistory = true">
                 <img alt="红中" :src="BASE + 'images/red-dragon.svg'" />
-                <span class="mode-copy"><strong>其他玩法</strong><small>更多玩法敬请期待</small></span>
-                <span class="mode-status">筹备中</span>
+                <span class="mode-copy"><strong>对局记录</strong><small>查看战绩 · 逐步回放</small></span>
+                <span class="mode-arrow">→</span>
               </button>
             </div>
             <div class="difficulty-select" v-else>
@@ -101,6 +101,7 @@
               <button class="difficulty-back" @click="showDifficultySelect = false">← 返回模式选择</button>
             </div>
             <div class="info-links">
+              <HistoryPanel v-if="showHistory" @close="showHistory = false" />
               <a class="info-link" :href="`${BASE}docs/TJMJ_CN.pdf`" target="_blank">技术文档</a>
               <button class="info-link" @click="openInfo('video')">演示视频</button>
               <button class="info-link" @click="openInfo('disclaimer')">使用协议</button>
@@ -135,6 +136,7 @@
         <div class="ready-overlay" v-if="gameState.gamePhase === 'WAITING' && gameMode === 'multi'">
           <div v-if="!netState.roomId" class="lobby-dialog create-room-dialog">
             <h2>联机大厅</h2>
+            <small>结算后四家可回放全部手牌，已启用云存储的房间会保存牌谱和昵称。</small>
             <div class="nickname-row">
               <div class="memory-wrap">
                 <button class="nick-btn memory-btn" @click="showMemory = !showMemory" title="记忆昵称">📋</button>
@@ -502,6 +504,9 @@
 </template>
 
 <script setup>
+import HistoryPanel from './components/HistoryPanel.vue';
+import { beginReplay, frame, finishReplay } from '../../server/replay.js';
+import { saveReplay } from './history.js';
 import { reactive, ref, onMounted, watch, nextTick } from 'vue';
 import { initTiles, determineDealPosition } from './utils/mjLogic.js';
 import { calculateWang } from './core/constants.js';
@@ -512,6 +517,8 @@ import { canDiscardLockedTile } from './core/lockedDiscard.js';
 import { speak, playDong, playWin, speakTile } from './utils/speech.js';
 import { connect, send, on, off, netState, disconnect, netLatency, setReconnectEnabled, getClientId } from './network/client.js';
 import AgoraRTC from 'agora-rtc-sdk-ng';
+
+const showHistory = ref(false);
 
 // 【核心解法】动态读取环境路径，彻底消灭 404！
 const BASE = import.meta.env.BASE_URL;
@@ -674,7 +681,7 @@ const startTurnTimer = () => {
     if (isMyTurn() && canDiscard && !actionState.isWaiting) {
       const randomIdx = Math.floor(Math.random() * gameState.handTiles.length);
       gameState.selectedTileIndex = randomIdx;
-      playTile(randomIdx);
+      playTile(randomIdx, 'timeout');
     }
   }, 20000);
 };
@@ -1023,12 +1030,12 @@ const tuoguanPlay = () => {
       : strategy.chooseDiscard();
     if (tile != null) {
       const idx = gameState.handTiles.indexOf(tile);
-      if (idx >= 0) { gameState.selectedTileIndex = idx; setTimeout(() => playTile(idx), 400); }
+      if (idx >= 0) { gameState.selectedTileIndex = idx; setTimeout(() => playTile(idx, 'auto'), 400); }
     } else {
       // fallback: random
       const rand = Math.floor(Math.random() * gameState.handTiles.length);
       gameState.selectedTileIndex = rand;
-      setTimeout(() => playTile(rand), 400);
+      setTimeout(() => playTile(rand, 'auto'), 400);
     }
   }
 };
@@ -1809,6 +1816,7 @@ const setupNetworkListeners = () => {
 
   // 多人确认进度
 
+  on('replay_saved', ({ replay, seat }) => saveReplay(replay, seat));
   on('round_end', (msg) => {
     gangDrawChoice.active = false;
     gangDrawWaiting.active = false;
@@ -1869,7 +1877,7 @@ const setupNetworkListeners = () => {
 };
 
 // 联机模式下发送操作
-const multiDiscard = (tile) => send({ type: 'discard', tile });
+const multiDiscard = (tile, source) => send({ type: 'discard', tile, source });
 const multiAction = (action, combo) => send({ type: 'action', action, combo });
 const multiPass = () => send({ type: 'pass' });
 const multiEmoji = (icon, target) => send({ type: 'emoji', icon, target });
@@ -1927,6 +1935,13 @@ const startNextRoundFromShowdown = () => {
     : (gameState.dealerIndex + 1) % 4;
   gameState.showdownHands = null;
   handleReady();
+};
+
+let singleReplay = null;
+const note = (...args) => frame(singleReplay, gameState, ...args);
+const finishSingle = result => {
+  const replay = finishReplay(singleReplay, gameState, result);
+  if (replay) saveReplay(replay, 0);
 };
 
 const startRound = () => {
@@ -1991,6 +2006,9 @@ const startRound = () => {
   gameState.npcTileCounts[dealer] = 14;
   if (dealer === 0) gameState.npcTileCounts[0] = 14;
   gameState.currentPlayerIndex = dealer; // 庄家先出牌
+  singleReplay = gameMode.value === 'single'
+    ? beginReplay(gameState, { difficulty: singleDifficulty.value }, 'single') : null;
+  note('deal', dealer);
   // NPC庄家自动出首张牌
   if (dealer !== 0) {
     setTimeout(() => {
@@ -2028,6 +2046,7 @@ const startRound = () => {
     if (ftCheck.canFirstTurnTing && ftCheck.winningTiles?.length) {
       singleHandLocks[p] = new Set(ftCheck.winningTiles);
       gameState.npcFirstTurnTing[p] = true;
+      note('ting', p);
       console.log(`【起手报听】${gameState.players[p].name} 起手听牌！`);
     }
   }
@@ -2056,6 +2075,7 @@ const physicalDraw = () => {
 };
 
 const finishSingleDrawRound = () => {
+  finishSingle({ winnerIndex: -1 });
   gameState.showdownHands = [
     [...gameState.handTiles],
     [...gameState.npcHands[1]],
@@ -2067,6 +2087,7 @@ const finishSingleDrawRound = () => {
 };
 
 const startSingleGangReplacement = (playerIndex, gangType) => {
+  note(gangType, playerIndex);
   singleGangFlowerPlayer = playerIndex;
   singleConsecutiveGangCount[playerIndex]++;
   if (gameState.deckRemaining <= 4) { finishSingleDrawRound(); return; }
@@ -2099,6 +2120,7 @@ const startSingleGangReplacement = (playerIndex, gangType) => {
       gameState.npcTileCounts[playerIndex] = gameState.npcHands[playerIndex].length;
       setTimeout(() => npcPlayPhase(playerIndex), 350);
     }
+    note('replacement', playerIndex, replacementTile);
   });
 };
 
@@ -2126,6 +2148,7 @@ const drawTile = (playerIndex) => {
     const delay = gameMode.value === 'spectate' ? 300 : 1000;
     setTimeout(() => npcPlayPhase(playerIndex), delay);
   }
+  note('draw', playerIndex, newTile);
 };
 
 const isMyTurn = () => {
@@ -2287,7 +2310,7 @@ const onTouchEnd = (index, e) => {
   dragOverIndex.value = -1;
 };
 
-const playTile = (index) => {
+const playTile = (index, source = 'human') => {
   const val = gameState.handTiles[index];
   if (gameMode.value !== 'multi'
     && !canDiscardLockedTile(singleHandLocks[0], singleForcedDiscardTiles[0], val)) {
@@ -2309,9 +2332,10 @@ const playTile = (index) => {
   speakTile(val); // 播报牌名
   if (gameMode.value === 'multi') {
     gameState.discards.push({ value: val }); // 本地先显示
-    multiDiscard(val);
+    multiDiscard(val, source);
   } else {
-    gameState.discards.push({ value: val });
+    gameState.discards.push({ value: val, from: 0 });
+    note('discard', 0, val, singleHandLocks[0] ? 'forced' : source);
     handleTileDiscarded(0, val);
   }
 };
@@ -2400,10 +2424,10 @@ const npcPlayPhase = (playerIndex) => {
   if (tileToPlay === null) {
     const fallbackIndex = Math.floor(Math.random() * hand.length);
     tileToPlay = hand.splice(fallbackIndex, 1)[0];
-    gameState.discards.push({ value: tileToPlay });
+    gameState.discards.push({ value: tileToPlay, from: playerIndex });
   } else {
     hand.splice(hand.indexOf(tileToPlay), 1);
-    gameState.discards.push({ value: tileToPlay });
+    gameState.discards.push({ value: tileToPlay, from: playerIndex });
   }
   gameState.npcTileCounts[playerIndex] = hand.length;
   playDong();
@@ -2412,6 +2436,7 @@ const npcPlayPhase = (playerIndex) => {
   if (gameMode.value === 'spectate') {
     gameState.handTiles = [...(gameState.npcHands[spectateView.value] || [])];
   }
+  note('discard', playerIndex, tileToPlay, 'npc');
   handleTileDiscarded(playerIndex, tileToPlay);
 };
 
@@ -2517,6 +2542,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
        gameState.npcTileCounts[npcIndex] = hand.length;
        gameState.currentPlayerIndex = npcIndex;
        singleInterceptQueue = [];
+       note('peng', npcIndex, targetTile);
        speak('peng');
        setTimeout(() => npcPlayPhase(npcIndex), 800);
     } else if (actionType === 'chi') {
@@ -2535,6 +2561,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
        gameState.npcTileCounts[npcIndex] = hand.length;
        gameState.currentPlayerIndex = npcIndex;
        singleInterceptQueue = [];
+       note('chi', npcIndex, targetTile);
        speak('chi');
        setTimeout(() => npcPlayPhase(npcIndex), 800);
     }
@@ -2563,6 +2590,8 @@ const handlePeng = () => {
   gameState.currentPlayerIndex = 0;
   // 碰后可能仍留有第四张同牌，可立即补杠；也可能存在其他合法暗杠。
   actionState.canGang = canSelfGang(0, gameState.handTiles);
+  note('peng', 0, target);
+
   speak('peng');
 };
 
@@ -2584,6 +2613,7 @@ const handleTing = () => {
   }
   singleHandLocks[0] = new Set(winningTiles);
   gameState.npcFirstTurnTing[0] = true;
+  note('ting', 0);
   actionState.canTing = false;
   alert(`报听成功，可胡：${winningTiles.map(tile => `${Math.floor(tile / 10) === 1 ? '万' : Math.floor(tile / 10) === 2 ? '筒' : '条'}${tile % 10}`).join('、')}`);
 };
@@ -2616,6 +2646,8 @@ const handleChiWithCombo = (combo) => {
   gameState.currentPlayerIndex = 0;
   // 吃牌改变了手牌和副露，重新计算自身杠候选，避免按钮沿用清空后的旧状态。
   actionState.canGang = canSelfGang(0, gameState.handTiles);
+  note('chi', 0, target);
+
   speak('chi');
 };
 
@@ -2665,6 +2697,7 @@ const passAction = () => {
   if (!actionState.isWaiting) return;
   clearActionState();
   if (gameMode.value === 'multi') { multiPass(); return; }
+  note('pass', 0);
   resolveNextSingleIntercept();
 };
 
@@ -2787,6 +2820,7 @@ const handleZhaHu = (playerIndex) => {
   lastWinTile.value = null;
   lastWinWasDiscard.value = false;
   roundScoreChanges.value = gameState.players.map((player, index) => player.score - roundStartScores[index]);
+  finishSingle({ winnerIndex: -1, zhaHu: { playerIndex, estimate, payments } });
   roundOutcomeText.value = `⚠ ${gameState.players[playerIndex].name} 诈胡（按${estimate.type}），向三家赔 ${payments.join(' / ')} 分`;
   singleInterceptQueue = [];
   singleInterceptFallback = null;
@@ -2851,6 +2885,7 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
       : [],
   };
 
+  finishSingle({ winnerIndex: playerIndex, winTile, winWasDiscard: !isSelfDraw, settlementReference: settlementReference.value });
   // 记录赢家+赢牌，直接亮牌
   lastWinnerIdx.value = playerIndex;
   roundOutcomeText.value = '';
@@ -2911,6 +2946,7 @@ const handleDiHuDrag = () => {
   }
   if (!gameState.pendingDiHuChoice) return;
   // 带拖表示放弃本次地胡，继续当前回合。
+  note('drag', 0);
   gameState.pendingDiHuChoice = null;
 };
 

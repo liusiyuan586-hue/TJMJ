@@ -4,6 +4,8 @@ import { GameRoom } from './GameRoom.js';
 import crypto from 'crypto';
 import { createServer } from 'http';
 
+import { historyOwner, archive, lookup } from './history.js';
+
 const PORT = process.env.PORT || 8080;
 const httpServer = createServer((req, res) => {
   res.writeHead(200, {
@@ -55,7 +57,7 @@ function generateTurnCredentials() {
 }
 
 // 每小时刷新一次
-setInterval(() => {
+if (HAS_TWILIO) setInterval(() => {
   const newCreds = generateTurnCredentials();
   Object.assign(TURN_CREDENTIALS, newCreds);
   console.log('[服务器] TURN 凭据已刷新');
@@ -72,6 +74,18 @@ wss.on('connection', (ws) => {
 
     switch (msg.type) {
 
+      case 'history': {
+        if (ws.reading || Date.now() - (ws.lastRead || 0) < 300) return;
+        ws.reading = true;
+        ws.lastRead = Date.now();
+        lookup(msg.historyKey, msg.id)
+          .catch(() => ({ error: '云端暂不可用' }))
+          .then(data => {
+            if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'history', ...data }));
+          }).finally(() => { ws.reading = false; });
+        break;
+      }
+
       case 'create_room': {
         const roomId = msg.roomId || generateRoomCode();
         if (rooms.has(roomId)) { ws.send(JSON.stringify({ type: 'error', message: '房间已存在' })); return; }
@@ -87,6 +101,8 @@ wss.on('connection', (ws) => {
           return;
         }
         myRoom = room;
+        room.players[myPlayerIndex].historyOwner = historyOwner(msg.historyKey);
+        room.onReplay = archive;
         ws.send(JSON.stringify({
           type: 'room_created', roomId, playerIndex: myPlayerIndex, roomOptions: room.options,
           name: msg.name || '玩家', avatar: msg.avatar || '1.表情包',
@@ -160,6 +176,8 @@ wss.on('connection', (ws) => {
           return;
         }
         myRoom = room;
+        room.players[myPlayerIndex].historyOwner = historyOwner(msg.historyKey);
+        room.onReplay = archive;
         console.log(`[服务器] 房间 ${roomId} 现有 ${room.players.length}/4 人`);
         ws.send(JSON.stringify({
           type: 'room_joined', roomId: room.id, playerIndex: myPlayerIndex, roomOptions: room.options,
@@ -190,7 +208,7 @@ wss.on('connection', (ws) => {
 
       case 'discard': {
         if (!myRoom || myRoom.state !== 'PLAYING') return;
-        myRoom.handleDiscard(myPlayerIndex, msg.tile);
+        myRoom.handleDiscard(myPlayerIndex, msg.tile, ['human', 'auto', 'timeout'].includes(msg.source) ? msg.source : 'unknown');
         break;
       }
 

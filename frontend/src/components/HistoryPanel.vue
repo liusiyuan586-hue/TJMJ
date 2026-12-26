@@ -1,0 +1,183 @@
+<script setup>
+import { ref, shallowRef, computed, onMounted, onUnmounted } from 'vue';
+import { localRounds, cloud, storageError, profileId } from '../history.js';
+import { samples } from '../../../server/replay.js';
+
+defineEmits(['close']);
+const dialog = ref();
+const rows = shallowRef([]);
+const selected = shallowRef(null);
+const index = ref(0);
+const playing = ref(false);
+const speed = ref(1);
+const filter = ref('');
+const status = ref('');
+const message = ref('');
+const busy = ref(false);
+const record = computed(() => selected.value?.replay);
+const current = computed(() => record.value.frames[index.value]);
+const last = computed(() => record.value.frames.length - 1);
+const visible = computed(() => rows.value.filter(r => !filter.value || filter.value === r.mode));
+const actions = {
+  deal: '坐庄 · 发牌', draw: '摸', discard: '打', peng: '碰', chi: '吃', ting: '报听',
+  angang: '暗杠', minggang: '明杠', bugang: '补杠', tryGang: '申请补杠', pass: '过',
+  gangChoice: '杠后选牌', gangDiscard: '杠牌入池', replacement: '杠后补牌',
+  hu: '胡', falseHu: '诈胡', drawGame: '流局', drag: '地胡带拖',
+};
+const mode = row => row.mode === 'single' ? '单机' : '联机';
+const tile = t => t ? t % 10 + ['','万','条','筒'][Math.floor(t / 10)] : '';
+const points = n => n > 0 ? '+' + n : n;
+const face = t => import.meta.env.BASE_URL + 'images/tiles/' + t + '.png';
+const result = r => r.falseHu != null ? r.names[r.falseHu] + ' 诈胡'
+  : r.winners.length ? r.winners.map(i => r.names[i]).join('、') + ' · ' + (r.huType || r.settlement?.huType || '胡牌') : '流局';
+
+async function refresh() {
+  busy.value = true;
+  message.value = '';
+  status.value = '正在读取…';
+  let local = [];
+  try { local = await localRounds(); }
+  catch { message.value = '无法读取本机存储'; }
+  const merged = new Map(local.reverse().map(r => [r.id, r]));
+  rows.value = [...merged.values()];
+  status.value = '正在查询云端…';
+  try {
+    const { list } = await cloud();
+    for (const r of list) merged.set(r.id, { ...r, ...merged.get(r.id), synced: true });
+    rows.value = [...merged.values()].sort((a,b) => b.ended - a.ended);
+    status.value = '已同步最近 50 局联机记录';
+  } catch (e) { status.value = e.message + ' · 仅显示本机记录'; }
+  finally { busy.value = false; }
+}
+
+async function openRound(row) {
+  message.value = '';
+  try {
+    const data = row.replay ? row : await cloud(row.id);
+    if (data.replay?.version !== 1 || !data.replay.frames?.length) throw Error('无法读取此版本牌谱');
+    index.value = 0;
+    selected.value = data;
+  } catch (e) { message.value = e.message; }
+}
+function download(records) {
+  const lines = records.filter(r => r.replay).flatMap(r => samples(r.replay, r.seat));
+  if (!lines.length) { message.value = '没有可导出的自主出牌'; return; }
+  let profile;
+  try { profile = profileId(); }
+  catch { message.value = '无法保存训练编号，请允许本机存储后重试'; return; }
+  const url = URL.createObjectURL(new Blob([lines.map(x => JSON.stringify({ profile, ...x })).join('\n') + '\n'], { type: 'application/x-ndjson' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'tjmj-discards-' + Date.now() + '.jsonl';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  message.value = '已生成 ' + lines.length + ' 条样本';
+}
+let timer;
+function pause() {
+  clearInterval(timer);
+  playing.value = false;
+}
+function toggle() {
+  if (playing.value) return pause();
+  if (index.value === last.value) index.value = 0;
+  playing.value = true;
+  timer = setInterval(() => {
+    if (++index.value >= last.value) pause();
+  }, 1000 / speed.value);
+}
+onMounted(() => { dialog.value.showModal(); refresh(); });
+onUnmounted(pause);
+</script>
+
+<template>
+  <Teleport to="body">
+    <dialog ref="dialog" class="archive" aria-label="对局记录" @cancel="$emit('close')">
+      <header>
+        <button v-if="record" @click="pause(); selected = null; message = ''">‹ 列表</button>
+        <strong>{{ record ? mode(record) + ' · 第 ' + record.roundNumber + ' 局' : '对局记录' }}</strong>
+        <button @click="$emit('close')">关闭</button>
+      </header>
+      <template v-if="!record">
+        <nav>
+          <button v-for="(label,key) in { '':'全部', single:'单机', multi:'联机' }" :key="key"
+            :aria-pressed="filter === key" @click="filter = key">{{ label }}</button>
+          <button :disabled="busy" @click="refresh">刷新</button>
+        </nav>
+        <p>{{ status }} · 本机最多保留 100 局</p>
+        <p v-if="storageError">{{ storageError }}</p>
+        <button v-for="r in visible" :key="r.id" class="entry" @click="openRound(r)">
+          <span>{{ mode(r) }} · 第 {{ r.roundNumber }} 局 · {{ result(r) }}
+            <small>{{ new Date(r.ended).toLocaleString() }} · {{ r.synced ? '云端' : '本机' }}</small>
+          </span>
+          <b>{{ points(r.changes[r.seat]) }} 分 ›</b>
+        </button>
+        <p v-if="!visible.length && !busy">暂无已结算的对局。完成一局后可在这里回放。</p>
+        <details>
+          <summary>个性化 NPC 样本</summary>
+          <p>导出本机随机训练编号、本人自主出牌、当时可见的牌面和本局得分，不含昵称、其他人手牌或托管操作。文件仅下载到本机，不自动训练。</p>
+          <button @click="download(visible)">导出当前筛选的本机样本</button>
+        </details>
+      </template>
+      <template v-else>
+        <p>庄家 {{ record.names[record.dealerIndex] }}　地 {{ tile(record.diTile) }}　王 {{ tile(record.wangTile) }}　余 {{ current.remaining }} 张</p>
+        <section v-for="(hand,i) in current.hands" :key="i" :class="{ active: current.actor === i }">
+          <b>{{ record.names[i] }}{{ i === selected.seat ? '（我）' : '' }}{{ current.ting[i] ? ' · 听' : '' }}</b>
+          <span v-if="index === last">　{{ points(record.changes[i]) }} 分</span>
+          <div>
+            <img v-for="(t,n) in hand" :key="n" :src="face(t)" :alt="tile(t)" :class="{ wang: t === record.wangTile }">
+            <span v-for="(group,g) in current.exposed[i]" :key="g" class="meld">
+              {{ actions[group.type] }}<img v-for="(t,n) in group.tiles" :key="n" :src="face(t)" :alt="tile(t)">
+            </span>
+          </div>
+        </section>
+        <section>弃牌池
+          <img v-for="(d,n) in current.discards" :key="n" :src="face(d.value)" :alt="tile(d.value)" :title="record.names[d.from]">
+        </section>
+        <p v-if="index === last">{{ result(record) }}
+          {{ record.winWasDiscard ? '接炮' : '' }}
+          {{ record.settlement?.referenceFan ? record.settlement.referenceFan + ' 番' : '' }}
+          {{ record.settlement?.zhaNiao?.length ? '扎鸟 ' + record.settlement.zhaNiao.map(b => tile(b.tile)).join('、') : '' }}
+        </p>
+        <button @click="download([selected])">导出本局本人出牌样本（含随机训练编号）</button>
+        <footer>
+          <b>{{ index + 1 }}/{{ last + 1 }}　{{ record.names[current.actor] }} {{ actions[current.action] }} {{ tile(current.tile) }} {{ current.candidates?.map(tile).join('、') }}</b>
+          <input type="range" min="0" :max="last" v-model.number="index" @input="pause" aria-label="回放进度">
+          <nav>
+            <button :disabled="!index" @click="pause(); index--">上一步</button>
+            <button @click="toggle">{{ playing ? '暂停' : index === last ? '重播' : '播放' }}</button>
+            <button :disabled="index === last" @click="pause(); index++">下一步</button>
+            <select v-model.number="speed" aria-label="播放速度" @change="pause">
+              <option v-for="s in [0.5,1,2,4]" :key="s" :value="s">{{ s }}×</option>
+            </select>
+          </nav>
+        </footer>
+      </template>
+      <p role="status" v-if="message">{{ message }}</p>
+    </dialog>
+  </Teleport>
+</template>
+
+<style scoped>
+.archive { margin:auto; width:min(760px,95vw); max-height:94dvh; overflow:auto; box-sizing:border-box; padding:14px; border:1px solid #bb995e; border-radius:18px; background:#092c24; color:#f6edd7; font:15px/1.5 system-ui; text-align:left; }
+.archive::backdrop { background:#021510d9; }
+header,nav,.entry { display:flex; align-items:center; justify-content:space-between; gap:5px; }
+strong,b { color:#ffda8e; }
+strong { font-size:20px; }
+button,select { font:inherit; background:#20483d; color:inherit; padding:7px 10px; border:1px solid #ffffff26; border-radius:9px; cursor:pointer; }
+button:hover,button[aria-pressed=true] { background:#835d2d; }
+button:disabled { opacity:.5; }
+nav,details { margin-top:10px; }
+summary { cursor:pointer; }
+.entry { width:100%; margin:7px 0; text-align:left; overflow-wrap:anywhere; }
+.entry b { white-space:nowrap; }
+p,small { display:block; margin:7px 0; color:#c2d9cd; font-size:13px; }
+section { margin:4px 0; padding:4px 8px; background:#ffffff08; border-radius:7px; font-size:13px; }
+.active { background:#71563288; }
+img { width:clamp(15px,5vw,31px); vertical-align:middle; background:ivory; border-radius:3px; margin:1px; }
+.wang { outline:2px solid #f6a221; }
+.meld { margin-left:6px; white-space:nowrap; }
+footer { position:sticky; bottom:-14px; background:#092c24; padding:8px 0 14px; }
+input { display:block; width:100%; accent-color:#f5c36c; }
+@media(max-width:420px){ .archive { padding:9px; font-size:13px; } button,select { padding:7px; } }
+</style>

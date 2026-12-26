@@ -5,6 +5,8 @@ import { calculateWang, is258 } from './game/constants.js';
 import { HuCalculator } from './game/HuCalculator.js';
 import { RuleChecker } from './game/RuleChecker.js';
 
+import { beginReplay, frame, finishReplay } from './replay.js';
+
 export class GameRoom {
   constructor(roomId, onDestroy, options = {}) {
     this.id = roomId;
@@ -124,6 +126,18 @@ export class GameRoom {
   }
 
   // 广播给所有人
+  record(...args) {
+    frame(this.replay, this, ...args);
+  }
+
+  settle(result) {
+    this.broadcast(result);
+    const replay = finishReplay(this.replay, this, result);
+    if (!replay) return;
+    this.players.forEach((_, seat) => this.sendTo(seat, { type: 'replay_saved', replay, seat }));
+    this.onReplay?.(replay, this.players.map(p => p.historyOwner));
+  }
+
   broadcast(msg) {
     const data = JSON.stringify(msg);
     this.players.forEach(p => {
@@ -201,6 +215,8 @@ export class GameRoom {
     // 不排序，保留发牌顺序（玩家可拖拽自定义排列）
     this.currentPlayerIndex = this.dealerIndex;
 
+    this.replay = beginReplay(this, this.options, 'multi', uuid());
+    this.record('deal', this.dealerIndex);
     // 起手胡与起手报听：庄家可选择胡；闲家由客户端明确选择是否报听。
     const dealerCheck = HuCalculator.checkFirstTurn(this.hands[this.dealerIndex], this.wangTile, true, this.diTile);
     this.firstTurnOpportunity[this.dealerIndex] = false;
@@ -248,7 +264,7 @@ export class GameRoom {
   }
 
   // === 玩家操作 ===
-  handleDiscard(playerIndex, tile) {
+  handleDiscard(playerIndex, tile, source = 'unknown') {
     console.log(`[服务器] handleDiscard: p${playerIndex} tile=${tile} curP=${this.currentPlayerIndex} pending=${!!this.pendingActions} handLen=${this.hands[playerIndex]?.length}`);
     if (playerIndex !== this.currentPlayerIndex) { console.log('[服务器] 不是你的回合!'); return; }
     if (this.pendingActions || this.pendingGangDraw) { console.log('[服务器] 有待处理动作!'); return; }
@@ -270,6 +286,7 @@ export class GameRoom {
     this.claimedDiscards[playerIndex] = null;
     this.discards.push({ value: tile, from: playerIndex });
     this.lastDiscard = { tile, fromPlayer: playerIndex };
+    this.record('discard', playerIndex, tile, locked ? 'forced' : source);
     console.log(`[服务器] 玩家${playerIndex} 打出 ${tile}, 弃牌池共 ${this.discards.length} 张`);
     this.broadcastPublic(); // 立即同步弃牌
 
@@ -289,6 +306,7 @@ export class GameRoom {
     this.hands[playerIndex].push(tile); // 不排序，保留玩家自定义顺序
     this.lastDrawnTiles[playerIndex] = tile;
     this.claimedDiscards[playerIndex] = null;
+    this.record('draw', playerIndex, tile);
     this.sendTo(playerIndex, { type: 'drew_tile', tile });
     this.broadcastPublic();
 
@@ -320,6 +338,7 @@ export class GameRoom {
           return;
         }
         this.firstTurnTing[playerIndex] = true;
+        this.record('ting', playerIndex);
         this.tingLocks[playerIndex] = new Set(check.winningTiles);
         this.firstTurnOpportunity[playerIndex] = false;
         this.broadcast({
@@ -357,6 +376,7 @@ export class GameRoom {
         });
         if (huCheck.canDrag && combo === 'dihu_drag') {
           this.draggedEarthHu[playerIndex] = true;
+          this.record('drag', playerIndex);
           if (pa) {
             pa.respondedPlayers.add(playerIndex);
             pa.actionResponded = pa.respondedPlayers.size;
@@ -445,6 +465,7 @@ export class GameRoom {
     if (!this.pendingActions) return;
     const pa = this.pendingActions;
     if (!pa.eligiblePlayers?.has(playerIndex) || pa.respondedPlayers?.has(playerIndex)) return;
+    this.record('pass', playerIndex);
     pa.respondedPlayers.add(playerIndex);
     pa.actionResponded = pa.respondedPlayers.size;
     if (pa.actionResponded >= pa.responderCount) {
@@ -613,7 +634,7 @@ export class GameRoom {
     }
     this.state = 'SETTLEMENT';
     this.dealerIndex = playerIndex;
-    this.broadcast({
+    this.settle({
       type: 'round_end', winnerIndex: -1, hands: this.hands, winTile: null,
       totalScores: this.totalScores, roundNumber: this.roundNumber,
       scores: this.players.map(p => p.score),
@@ -639,6 +660,7 @@ export class GameRoom {
 
     // 补杠牌先从手牌移出；若被抢杠，原碰保持不变，该牌归胡牌者。
     hand.splice(handIndex, 1);
+    this.record('tryGang', playerIndex, option.tile);
     const robbers = [];
     for (let distance = 1; distance <= 3; distance++) {
       const player = (playerIndex + distance) % 4;
@@ -654,6 +676,7 @@ export class GameRoom {
       if (!currentGroup || currentGroup.type !== 'peng') return;
       currentGroup.type = 'bugang';
       currentGroup.tiles.push(option.tile);
+      this.record('bugang', playerIndex, option.tile);
       this.lockGangShape(playerIndex);
       this.currentPlayerIndex = playerIndex;
       this.broadcastPublic();
@@ -696,6 +719,7 @@ export class GameRoom {
     for (let i = 0; i < 2; i++) hand.splice(hand.indexOf(tile), 1);
     this.discards.pop();
     this.exposed[playerIndex].push({ type: 'peng', tiles: [tile, tile, tile] });
+    this.record('peng', playerIndex, tile);
     this.claimedDiscards[playerIndex] = { tile, fromPlayer: this.lastDiscard.fromPlayer };
     this.lastDrawnTiles[playerIndex] = null;
     this.firstTurnOpportunity[playerIndex] = false;
@@ -710,6 +734,7 @@ export class GameRoom {
     for (let i = 0; i < 3; i++) hand.splice(hand.indexOf(tile), 1);
     this.discards.pop();
     this.exposed[playerIndex].push({ type: 'minggang', tiles: [tile, tile, tile, tile] });
+    this.record('minggang', playerIndex, tile);
     this.lockGangShape(playerIndex);
     this.currentPlayerIndex = playerIndex;
     this.broadcastPublic();
@@ -720,6 +745,7 @@ export class GameRoom {
     const hand = this.hands[playerIndex];
     for (let i = 0; i < 4; i++) hand.splice(hand.indexOf(tile), 1);
     this.exposed[playerIndex].push({ type: 'angang', tiles: [tile, tile, tile, tile] });
+    this.record('angang', playerIndex, tile);
     this.lockGangShape(playerIndex);
     this.currentPlayerIndex = playerIndex;
     this.broadcastPublic();
@@ -762,6 +788,7 @@ export class GameRoom {
     if (!pending) return;
     if (pending.timeoutId) clearTimeout(pending.timeoutId);
     const playerIndex = pending.currentPlayer;
+    this.record('gangChoice', playerIndex);
     const choices = pending.tiles.map(tile => {
       const result = this.checkPlayerHu(playerIndex, [...this.hands[playerIndex], tile], {
         discardWin: playerIndex !== pending.gangPlayer,
@@ -841,9 +868,11 @@ export class GameRoom {
       return;
     }
 
+    this.record('pass', playerIndex);
     pending.checkedCount++;
     if (pending.checkedCount >= 4) {
       pending.tiles.forEach(value => this.discards.push({ value, from: pending.gangPlayer, gangDraw: true }));
+      this.record('gangDiscard', pending.gangPlayer);
       const gangPlayer = pending.gangPlayer;
       this.pendingGangDraw = null;
       this.gangFlowerPlayer = -1;
@@ -867,6 +896,7 @@ export class GameRoom {
     this.discards.pop();
     const chiTiles = [combo[0], tile, combo[1]].sort((a, b) => a - b);
     this.exposed[playerIndex].push({ type: 'chi', tiles: chiTiles });
+    this.record('chi', playerIndex, tile);
     this.claimedDiscards[playerIndex] = { tile, fromPlayer: this.lastDiscard.fromPlayer };
     this.lastDrawnTiles[playerIndex] = null;
     this.firstTurnOpportunity[playerIndex] = false;
@@ -893,6 +923,7 @@ export class GameRoom {
     this.hands[cp].push(tile); // 不排序，新牌留在最右侧
     this.lastDrawnTiles[cp] = tile;
     this.claimedDiscards[cp] = null;
+    this.record('draw', cp, tile);
     this.sendTo(cp, { type: 'drew_tile', tile });
     const firstResult = this.checkPlayerHu(cp, this.hands[cp], {
       firstTurn: this.firstTurnOpportunity[cp],
@@ -954,7 +985,7 @@ export class GameRoom {
       });
       settlementReference.additionalWinners = additionalSettlements;
     }
-    this.broadcast({
+    this.settle({
       type: 'round_end',
       winnerIndex,
       winnerIndexes: winnerIndex >= 0

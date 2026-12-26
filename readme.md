@@ -6,6 +6,7 @@ TJMJ 是一款基于 Vue 3 和 Node.js 的桃江麻将 Web 应用，支持单机
 
 ## 文档
 
+- [对局记录、回放和个性化 NPC 样本](docs/HISTORY.md)：本机保存、Railway 与 Supabase 配置、访问和验收。
 - [软件规格说明书](docs/SOFTWARE_SPECIFICATION.md)：功能需求、完整规则、架构、状态机、流程图、时序图、协议、测试和部署。
 - [桃江麻将完整规则说明 v1.0](桃江麻将完整规则说明_v1.0.md)：规则基线。
 - [架构说明](ARCHITECTURE.md)：历史架构背景和模块介绍。

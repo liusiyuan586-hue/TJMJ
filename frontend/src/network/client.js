@@ -2,7 +2,7 @@
 import { reactive } from 'vue';
 
 // 服务器地址：生产环境通过 VITE_WS_URL 注入，未配置时仅连接本机服务器。
-const WS_URL = (() => {
+export const WS_URL = (() => {
   const configuredUrl = import.meta.env.VITE_WS_URL?.trim();
   if (configuredUrl) return configuredUrl;
   const isLocal = location.hostname === 'localhost';
@@ -28,6 +28,16 @@ let lastRoomId = null;
 let lastPlayerName = '';
 let lastAvatar = '';
 let reconnectEnabled = true;
+export const historyKey = (() => {
+  try {
+    const key = 'tjmj_history_v1';
+    const saved = localStorage.getItem(key);
+    if (saved && /^[a-f0-9]{64}$/.test(saved)) return saved;
+    const value = Array.from(crypto.getRandomValues(new Uint8Array(32)), b => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(key, value);
+    return value;
+  } catch { return null; }
+})();
 const clientId = (() => {
   const key = 'tjmj_client_id';
   try {
@@ -161,6 +171,7 @@ const _lastSend = {};
 const _THROTTLE = 400;
 const _NO_THROTTLE = ['webrtc_offer', 'webrtc_answer', 'webrtc_ice', 'chat'];
 export const send = (msg) => {
+  if (['join_room', 'create_room'].includes(msg.type)) msg = { ...msg, historyKey };
   const now = Date.now();
   if (!_NO_THROTTLE.includes(msg.type)) {
     const last = _lastSend[msg.type] || 0;

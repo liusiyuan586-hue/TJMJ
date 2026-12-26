@@ -1,3 +1,4 @@
+import { beginReplay, frame, finishReplay } from '../../replay.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
@@ -17,6 +18,7 @@ const looseHand = [11, 12, 14, 16, 18, 21, 23, 25, 27, 29, 31, 33, 35];
 
 export function makeGame({ hand = waitingHand, dealer = 0, diTile = 38, strategy = NpcStrategy } = {}) {
   const timers = [];
+  const saved = [];
   const hands = Array.from({ length: 4 }, (_, p) => [...(p === 1 ? hand : looseHand)]);
   hands[dealer].push(19);
   const deck = [];
@@ -30,6 +32,7 @@ export function makeGame({ hand = waitingHand, dealer = 0, diTile = 38, strategy
   while (deck.length < 108) deck.push(diTile);
   const noop = () => {};
   const context = createContext({
+    beginReplay, frame, finishReplay, saveReplay: (record, seat) => saved.push({ record, seat }),
     reactive: value => value, ref: value => ({ value }), watch: noop, onMounted: noop,
     window: { addEventListener: noop }, navigator: { maxTouchPoints: 0 },
     localStorage: { getItem: () => null }, console: { log: noop }, alert: noop,
@@ -45,7 +48,7 @@ export function makeGame({ hand = waitingHand, dealer = 0, diTile = 38, strategy
   run(`gameState.dealerIndex = ${dealer}; startRound();`);
   timers.length = 0;
   return {
-    run,
+    run, saved,
     state: run('gameState'),
     draw(tile, player = 1) {
       run(`gameState.currentPlayerIndex = ${player};
