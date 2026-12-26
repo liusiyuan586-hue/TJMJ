@@ -1,12 +1,39 @@
 <script setup>
-import { ref, shallowRef, computed, onMounted, onUnmounted } from 'vue';
+import { ref, shallowRef, computed, nextTick, onMounted, onUnmounted } from 'vue';
 import { localRounds, cloud, storageError, profileId } from '../history.js';
 import { samples } from '../../../server/replay.js';
+import StatsPanel from './StatsPanel.vue';
 import { responseLines } from '../playStyle.js';
 
 defineEmits(['close']);
 const dialog = ref();
 const rows = shallowRef([]);
+const local = shallowRef([]);
+const localStatus = ref('');
+const tab = ref('history');
+const tabs = { history: '对局记录', overview: '战绩概览', style: '打法风格分析' };
+const visitedStats = ref(false);
+let listScroll = 0;
+function changeMode(key) {
+  if (filter.value === key) return;
+  filter.value = key;
+  listScroll = 0;
+  if (key && record.value && record.value.mode !== key) backToList();
+}
+function switchTab(key) {
+  if (tab.value === key) return;
+  pause();
+  if (tab.value === 'history' && !record.value) listScroll = dialog.value.scrollTop;
+  if (key !== 'history') visitedStats.value = true;
+  tab.value = key;
+  nextTick(() => { dialog.value.scrollTop = key === 'history' && !record.value ? listScroll : 0; });
+}
+function backToList() {
+  pause();
+  selected.value = null;
+  message.value = '';
+  nextTick(() => { dialog.value.scrollTop = listScroll; });
+}
 const selected = shallowRef(null);
 const index = ref(0);
 const playing = ref(false);
@@ -38,10 +65,15 @@ async function refresh() {
   busy.value = true;
   message.value = '';
   status.value = '正在读取…';
-  let local = [];
-  try { local = await localRounds(); }
-  catch { message.value = '无法读取本机存储'; }
-  const merged = new Map(local.reverse().map(r => [r.id, r]));
+  localStatus.value = '正在读取本机牌谱…';
+  try {
+    local.value = await localRounds();
+    localStatus.value = '';
+  } catch {
+    local.value = [];
+    localStatus.value = message.value = '无法读取本机存储';
+  }
+  const merged = new Map([...local.value].reverse().map(r => [r.id, r]));
   rows.value = [...merged.values()];
   status.value = '正在查询云端…';
   try {
@@ -54,12 +86,14 @@ async function refresh() {
 }
 
 async function openRound(row) {
+  listScroll = dialog.value.scrollTop;
   message.value = '';
   try {
     const data = row.replay ? row : await cloud(row.id);
     if (data.replay?.version !== 1 || !data.replay.frames?.length) throw Error('无法读取此版本牌谱');
     index.value = 0;
     selected.value = data;
+    if (tab.value === 'history') dialog.value.scrollTop = 0;
   } catch (e) { message.value = e.message; }
 }
 function download(records, responses = false) {
@@ -95,71 +129,83 @@ onUnmounted(pause);
 
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" class="archive" aria-label="对局记录" @cancel="$emit('close')">
-      <header>
-        <button v-if="record" @click="pause(); selected = null; message = ''">‹ 列表</button>
-        <strong>{{ record ? mode(record) + ' · 第 ' + record.roundNumber + ' 局' : '对局记录' }}</strong>
-        <button @click="$emit('close')">关闭</button>
-      </header>
-      <template v-if="!record">
-        <nav>
-          <button v-for="(label,key) in { '':'全部', single:'单机', multi:'联机' }" :key="key"
-            :aria-pressed="filter === key" @click="filter = key">{{ label }}</button>
-          <button :disabled="busy" @click="refresh">刷新</button>
+    <dialog ref="dialog" class="archive" aria-label="对局记录与我的数据" @cancel="$emit('close')">
+      <div class="top">
+        <header>
+          <strong>对局记录与我的数据</strong>
+          <button @click="$emit('close')">关闭</button>
+        </header>
+        <nav class="views" aria-label="切换视图">
+          <button v-for="(label,key) in tabs" :key="key" :aria-pressed="tab === key" @click="switchTab(key)">{{ label }}</button>
         </nav>
-        <p>{{ status }} · 本机最多保留 100 局</p>
-        <p v-if="storageError">{{ storageError }}</p>
-        <button v-for="r in visible" :key="r.id" class="entry" @click="openRound(r)">
-          <span>{{ mode(r) }} · 第 {{ r.roundNumber }} 局 · {{ result(r) }}
-            <small>{{ new Date(r.ended).toLocaleString() }} · {{ r.synced ? '云端' : '本机' }}</small>
-          </span>
-          <b>{{ points(r.changes[r.seat]) }} 分 ›</b>
-        </button>
-        <p v-if="!visible.length && !busy">暂无已结算的对局。完成一局后可在这里回放。</p>
-        <details>
-          <summary>个性化 NPC 样本</summary>
-          <p>导出本机随机训练编号、本人自主出牌、当时可见的牌面和本局得分，不含昵称、其他人手牌或托管操作。文件仅下载到本机，不自动训练。</p>
-          <button @click="download(visible)">导出当前筛选的本机样本</button>
-          <p>响应样本包含别人出牌或补杠时的可选动作、吃牌组合和本人选择（含过）。仅限新版在本机记录的手动响应。</p>
-          <button @click="download(visible, true)">导出当前筛选的响应样本</button>
-        </details>
-      </template>
-      <template v-else>
-        <p>庄家 {{ record.names[record.dealerIndex] }}　地 {{ tile(record.diTile) }}　王 {{ tile(record.wangTile) }}　余 {{ current.remaining }} 张</p>
-        <section v-for="(hand,i) in sortedHands" :key="i" :class="{ active: current.actor === i }">
-          <b>{{ record.names[i] }}{{ i === selected.seat ? '（我）' : '' }}{{ current.ting[i] ? ' · 听' : '' }}</b>
-          <span v-if="index === last">　{{ points(record.changes[i]) }} 分</span>
-          <div>
-            <img v-for="(t,n) in hand" :key="n" :src="face(t)" :alt="tile(t)" :class="{ wang: t === record.wangTile }">
-            <span v-for="(group,g) in current.exposed[i]" :key="g" class="meld">
-              {{ actions[group.type] }}<img v-for="(t,n) in group.tiles" :key="n" :src="face(t)" :alt="tile(t)">
+      </div>
+      <nav v-if="tab !== 'history' || !record" class="modes" aria-label="对局模式">
+        <button v-for="(label,key) in { '':'全部模式', single:'单机', multi:'联机' }" :key="key"
+          :aria-pressed="filter === key" @click="changeMode(key)">{{ label }}</button>
+        <button v-if="tab === 'history'" :disabled="busy" @click="refresh">刷新</button>
+      </nav>
+      <p v-if="storageError">{{ storageError }}</p>
+      <StatsPanel v-if="visitedStats" v-show="tab !== 'history'" :local="local" :status="localStatus"
+        :mode="filter" :show-style="tab === 'style'" />
+      <template v-if="tab === 'history'">
+        <template v-if="!record">
+          <p>{{ status }} · 本机最多保留 100 局</p>
+          <button v-for="r in visible" :key="r.id" class="entry" @click="openRound(r)">
+            <span>{{ mode(r) }} · 第 {{ r.roundNumber }} 局 · {{ result(r) }}
+              <small>{{ new Date(r.ended).toLocaleString() }} · {{ r.synced ? '云端' : '本机' }}</small>
             </span>
-          </div>
-        </section>
-        <section>弃牌池
-          <img v-for="(d,n) in current.discards" :key="n" :src="face(d.value)" :alt="tile(d.value)" :title="record.names[d.from]">
-        </section>
-        <p v-if="index === last">{{ result(record) }}
-          {{ record.winWasDiscard ? '接炮' : '' }}
-          {{ record.settlement?.referenceFan ? record.settlement.referenceFan + ' 番' : '' }}
-          {{ record.settlement?.zhaNiao?.length ? '扎鸟 ' + record.settlement.zhaNiao.map(b => tile(b.tile)).join('、') : '' }}
-        </p>
-        <button @click="download([selected])">导出本局本人出牌样本（含随机训练编号）</button>
-        <button v-if="selected.responses?.length" @click="download([selected], true)">导出本局响应样本</button>
-        <footer>
-          <b>{{ index + 1 }}/{{ last + 1 }}　{{ record.names[current.actor] }} {{ actions[current.action] }} {{ tile(current.tile) }} {{ current.candidates?.map(tile).join('、') }}</b>
-          <input type="range" min="0" :max="last" v-model.number="index" @input="pause" aria-label="回放进度">
+            <b>{{ points(r.changes[r.seat]) }} 分 ›</b>
+          </button>
+          <p v-if="!visible.length && !busy">暂无已结算的对局。完成一局后可在这里回放。</p>
+          <details>
+            <summary>个性化 NPC 样本</summary>
+            <p>导出本机随机训练编号、本人自主出牌、当时可见的牌面和本局得分，不含昵称、其他人手牌或托管操作。文件仅下载到本机，不自动训练。</p>
+            <button @click="download(visible)">导出当前筛选的本机样本</button>
+            <p>响应样本包含别人出牌或补杠时的可选动作、吃牌组合和本人选择（含过）。仅限新版在本机记录的手动响应。</p>
+            <button @click="download(visible, true)">导出当前筛选的响应样本</button>
+          </details>
+        </template>
+        <template v-else>
           <nav>
-            <button :disabled="!index" @click="pause(); index--">上一步</button>
-            <button @click="toggle">{{ playing ? '暂停' : index === last ? '重播' : '播放' }}</button>
-            <button :disabled="index === last" @click="pause(); index++">下一步</button>
-            <select v-model.number="speed" aria-label="播放速度" @change="pause">
-              <option v-for="s in [0.5,1,2,4]" :key="s" :value="s">{{ s }}×</option>
-            </select>
+            <button @click="backToList">‹ 列表</button>
+            <b>{{ mode(record) }} · 第 {{ record.roundNumber }} 局</b>
           </nav>
-        </footer>
+          <p>庄家 {{ record.names[record.dealerIndex] }}　地 {{ tile(record.diTile) }}　王 {{ tile(record.wangTile) }}　余 {{ current.remaining }} 张</p>
+          <section v-for="(hand,i) in sortedHands" :key="i" :class="{ active: current.actor === i }">
+            <b>{{ record.names[i] }}{{ i === selected.seat ? '（我）' : '' }}{{ current.ting[i] ? ' · 听' : '' }}</b>
+            <span v-if="index === last">　{{ points(record.changes[i]) }} 分</span>
+            <div>
+              <img v-for="(t,n) in hand" :key="n" :src="face(t)" :alt="tile(t)" :class="{ wang: t === record.wangTile }">
+              <span v-for="(group,g) in current.exposed[i]" :key="g" class="meld">
+                {{ actions[group.type] }}<img v-for="(t,n) in group.tiles" :key="n" :src="face(t)" :alt="tile(t)">
+              </span>
+            </div>
+          </section>
+          <section>弃牌池
+            <img v-for="(d,n) in current.discards" :key="n" :src="face(d.value)" :alt="tile(d.value)" :title="record.names[d.from]">
+          </section>
+          <p v-if="index === last">{{ result(record) }}
+            {{ record.winWasDiscard ? '接炮' : '' }}
+            {{ record.settlement?.referenceFan ? record.settlement.referenceFan + ' 番' : '' }}
+            {{ record.settlement?.zhaNiao?.length ? '扎鸟 ' + record.settlement.zhaNiao.map(b => tile(b.tile)).join('、') : '' }}
+          </p>
+          <button @click="download([selected])">导出本局本人出牌样本（含随机训练编号）</button>
+          <button v-if="selected.responses?.length" @click="download([selected], true)">导出本局响应样本</button>
+          <footer>
+            <b>{{ index + 1 }}/{{ last + 1 }}　{{ record.names[current.actor] }} {{ actions[current.action] }} {{ tile(current.tile) }} {{ current.candidates?.map(tile).join('、') }}</b>
+            <input type="range" min="0" :max="last" v-model.number="index" @input="pause" aria-label="回放进度">
+            <nav>
+              <button :disabled="!index" @click="pause(); index--">上一步</button>
+              <button @click="toggle">{{ playing ? '暂停' : index === last ? '重播' : '播放' }}</button>
+              <button :disabled="index === last" @click="pause(); index++">下一步</button>
+              <select v-model.number="speed" aria-label="播放速度" @change="pause">
+                <option v-for="s in [0.5,1,2,4]" :key="s" :value="s">{{ s }}×</option>
+              </select>
+            </nav>
+          </footer>
+        </template>
+        <p role="status" v-if="message">{{ message }}</p>
       </template>
-      <p role="status" v-if="message">{{ message }}</p>
     </dialog>
   </Teleport>
 </template>
@@ -192,6 +238,14 @@ button:hover,button[aria-pressed=true] { background:#835d2d; }
 button:disabled { opacity:.5; }
 nav,details { margin-top:10px; }
 summary { cursor:pointer; }
+.top { position:sticky; top:-14px; z-index:2; padding-top:12px; margin-top:-12px; background:#092c24; }
+.views { border-bottom:1px solid #ffffff20; }
+.views button { flex:1; border:0; border-radius:0; background:transparent; color:#bdd6cb; padding-inline:0; }
+.views button[aria-pressed=true] { color:#ffda8e; background:transparent; box-shadow:inset 0 -2px #ffda8e; }
+.modes button[aria-pressed] { flex:1; }
+.modes button[aria-pressed=true] { background:#f3d299; color:#18352c; }
+@media(max-width:420px){ .top { top:-9px; } header strong { font-size:17px; } .modes button { padding-inline:3px; } }
+@media(max-height:500px){ .top { position:static; } }
 .entry { width:100%; margin:7px 0; text-align:left; overflow-wrap:anywhere; }
 .entry b { white-space:nowrap; }
 p,small { display:block; margin:7px 0; color:#c2d9cd; font-size:13px; }
