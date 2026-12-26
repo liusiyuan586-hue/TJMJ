@@ -2,6 +2,7 @@
 import { ref, shallowRef, computed, onMounted, onUnmounted } from 'vue';
 import { localRounds, cloud, storageError, profileId } from '../history.js';
 import { samples } from '../../../server/replay.js';
+import { responseLines } from '../playStyle.js';
 
 defineEmits(['close']);
 const dialog = ref();
@@ -61,16 +62,16 @@ async function openRound(row) {
     selected.value = data;
   } catch (e) { message.value = e.message; }
 }
-function download(records) {
-  const lines = records.filter(r => r.replay).flatMap(r => samples(r.replay, r.seat));
-  if (!lines.length) { message.value = '没有可导出的自主出牌'; return; }
+function download(records, responses = false) {
+  const lines = records.filter(r => r.replay).flatMap(r => responses ? responseLines(r) : samples(r.replay, r.seat));
+  if (!lines.length) { message.value = responses ? '没有可导出的手动响应' : '没有可导出的自主出牌'; return; }
   let profile;
   try { profile = profileId(); }
   catch { message.value = '无法保存训练编号，请允许本机存储后重试'; return; }
   const url = URL.createObjectURL(new Blob([lines.map(x => JSON.stringify({ profile, ...x })).join('\n') + '\n'], { type: 'application/x-ndjson' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'tjmj-discards-' + Date.now() + '.jsonl';
+  link.download = (responses ? 'tjmj-responses-' : 'tjmj-discards-') + Date.now() + '.jsonl';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
   message.value = '已生成 ' + lines.length + ' 条样本';
@@ -119,6 +120,8 @@ onUnmounted(pause);
           <summary>个性化 NPC 样本</summary>
           <p>导出本机随机训练编号、本人自主出牌、当时可见的牌面和本局得分，不含昵称、其他人手牌或托管操作。文件仅下载到本机，不自动训练。</p>
           <button @click="download(visible)">导出当前筛选的本机样本</button>
+          <p>响应样本包含别人出牌或补杠时的可选动作、吃牌组合和本人选择（含过）。仅限新版在本机记录的手动响应。</p>
+          <button @click="download(visible, true)">导出当前筛选的响应样本</button>
         </details>
       </template>
       <template v-else>
@@ -142,6 +145,7 @@ onUnmounted(pause);
           {{ record.settlement?.zhaNiao?.length ? '扎鸟 ' + record.settlement.zhaNiao.map(b => tile(b.tile)).join('、') : '' }}
         </p>
         <button @click="download([selected])">导出本局本人出牌样本（含随机训练编号）</button>
+        <button v-if="selected.responses?.length" @click="download([selected], true)">导出本局响应样本</button>
         <footer>
           <b>{{ index + 1 }}/{{ last + 1 }}　{{ record.names[current.actor] }} {{ actions[current.action] }} {{ tile(current.tile) }} {{ current.candidates?.map(tile).join('、') }}</b>
           <input type="range" min="0" :max="last" v-model.number="index" @input="pause" aria-label="回放进度">

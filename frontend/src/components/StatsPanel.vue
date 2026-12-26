@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { localRounds, storageError } from '../history.js';
 import { personalRound, statistics } from '../stats.js';
+import { actions } from '../playStyle.js';
 
 defineEmits(['close']);
 const dialog = ref();
@@ -9,9 +10,13 @@ const rounds = shallowRef([]);
 const status = ref('正在读取本机牌谱…');
 const mode = ref('');
 const limit = ref(10);
+const showStyle = ref(false);
 const modes = [['', '全部模式'], ['single', '单机'], ['multi', '联机']];
 const ranges = [[10, '近 10 局'], [50, '近 50 局'], [0, '全部']];
 const stats = computed(() => statistics(rounds.value, mode.value, limit.value));
+const styleData = computed(() => stats.value.style);
+const types = computed(() => [...styleData.value.types].sort((a,b) => b[1]-a[1]));
+const percent = (n,total) => total ? Number((100*n/total).toFixed(1)) + '%' : '—';
 const step = ref(0);
 watch(stats, data => { step.value = data.count; });
 function inspect(event) {
@@ -20,7 +25,7 @@ function inspect(event) {
   step.value = Math.max(1, Math.min(count, Math.round((event.clientX - left) / width * count)));
 }
 const signed = n => n > 0 ? '+' + n : String(n);
-const rate = n => Number((100 * n / stats.value.count).toFixed(1)) + '%';
+const rate = n => percent(n, stats.value.count);
 const chart = computed(() => {
   const { trend, count } = stats.value;
   const high = Math.max(...trend), low = Math.min(...trend);
@@ -44,6 +49,10 @@ onMounted(async () => {
   <Teleport to="body">
     <dialog ref="dialog" aria-label="我的数据" @cancel="$emit('close')">
       <header><h2>我的数据</h2><button @click="$emit('close')">关闭</button></header>
+      <nav aria-label="数据视图">
+        <button :aria-pressed="!showStyle" @click="showStyle=false">战绩概览</button>
+        <button :aria-pressed="showStyle" @click="showStyle=true">打法风格分析</button>
+      </nav>
       <div class="filters">
         <div role="group" aria-label="对局模式">
           <button v-for="[id,label] in modes" :key="id" :aria-pressed="mode===id" @click="mode=id">{{ label }}</button>
@@ -58,6 +67,47 @@ onMounted(async () => {
         <h3>暂无{{ mode === 'single' ? '单机' : mode === 'multi' ? '联机' : '' }}对局数据</h3>
         <p>完成一局并结算后，回到这里查看战绩和出牌样本。</p>
       </section>
+      <template v-else-if="showStyle">
+        <section>
+          <h3>常见胡牌类型 <small>{{ stats.count }} 局中胡牌 {{ stats.wins }} 局</small></h3>
+          <div v-for="[name,n] in types" :key="name" class="bar">
+            <span>{{ name }}</span>
+            <i><u :style="{width:percent(n,stats.wins)}"></u></i>
+            <span>{{ n }} 局</span><strong>{{ percent(n,stats.wins) }}</strong>
+          </div>
+          <p>{{ stats.wins ? '按本人胡牌局数计算。组合牌型分别计入，占比之和可能超过 100%。' : '所选牌局中还没有胡牌。' }}</p>
+        </section>
+        <section>
+          <h3>吃碰杠胡偏好 <small>手动响应 {{ styleData.responses }} 次</small></h3>
+          <div class="metrics">
+            <div v-for="(label,key) in actions" :key="key">{{ label }} · 实际次数<b>{{ styleData.actual[key] }}</b></div>
+          </div>
+          <template v-if="styleData.responses">
+            <p>面对他人的出牌或补杠，你选择了 {{ styleData.passes }} 次「过」。下表为选择次数 / 可选次数。</p>
+            <div v-for="(item,key) in styleData.decisions" :key="key" class="bar">
+              <span>{{ actions[key] }}</span>
+              <i><u :style="{width:item.chances ? percent(item.hits,item.chances) : '0'}"></u></i>
+              <span>{{ item.hits }} / {{ item.chances }}</span><strong>{{ percent(item.hits,item.chances) }}</strong>
+            </div>
+          </template>
+          <p v-else>暂无手动响应。新版对局中选择吃、碰、杠、胡或过，结算后即可查看选择率。</p>
+          <p>实际次数含自摸和自杠。选择率只看新版记录的手动响应，即使被他人优先截胡也按你的选择统计。</p>
+        </section>
+        <section>
+          <h3>留牌习惯 <small>自主出牌 {{ stats.samples }} 次</small></h3>
+          <template v-if="stats.samples">
+            <p>有其他牌可打时，保留该类牌的次数 / 可选次数</p>
+            <div v-for="(item,name) in styleData.keep" :key="name" class="bar keep">
+              <span>{{ name }}</span>
+              <i><u :style="{width:item.chances ? percent(item.hits,item.chances) : '0'}"></u></i>
+              <span>{{ item.hits }} / {{ item.chances }}</span><strong>{{ percent(item.hits,item.chances) }}</strong>
+            </div>
+            <p>打出其他类别才算保留。对子指恰好两张相同牌，连张指同花色相邻牌，孤张指同花色中没有相同或相差一、两点的牌。王单独统计。</p>
+          </template>
+          <p v-else>暂无有效自主出牌，托管和强制摸打不计入分析。</p>
+        </section>
+        <p>「—」表示没有可比较的机会。响应样本仅保存在本机，可在「对局记录」中单独导出。</p>
+      </template>
       <template v-else>
         <section>
           <h3>个人战绩 <small>共 {{ stats.count }} 局</small></h3>
@@ -97,10 +147,11 @@ onMounted(async () => {
         <section>
           <h3>训练样本 <span>{{ stats.samples }} 条</span></h3>
           <p>有效出牌来自 {{ stats.sampledRounds }} 局 · 单机 {{ stats.single }} 条 · 联机 {{ stats.multi }} 条</p>
+          <p>另有 {{ styleData.responses }} 条手动响应样本，含 {{ styleData.passes }} 次过。</p>
           <p>仅统计本人有多种选择的自主出牌。可在「对局记录」导出，尚未用于自动训练。</p>
         </section>
       </template>
-      <p>仅统计本机保存的最近 100 局，按模式筛选后取所选局数。各项比率均以所选已结算局数为分母，放炮含抢杠等单人赔付，一炮多响只计一局。</p>
+      <p>仅统计本机保存的最近 100 局，按模式筛选后取所选局数。<template v-if="!showStyle">战绩比率以所选已结算局数为分母，放炮含抢杠等单人赔付，一炮多响只计一局。</template></p>
     </dialog>
   </Teleport>
 </template>
@@ -117,6 +168,15 @@ small,p,.axis,.labels,.metrics { font-size:13px; color:#bdd6cb; font-weight:400;
 button { background:#20483d; color:inherit; font:inherit; border:1px solid #ffffff24; border-radius:9px; padding:6px 11px; cursor:pointer; }
 button:hover { border-color:#e7c889; }
 button[aria-pressed=true] { background:#f3d299; color:#18352c; }
+nav { display:flex; margin-top:10px; border-bottom:1px solid #ffffff20; }
+nav button,nav button[aria-pressed=true] { border:0; border-radius:0; background:transparent; color:#bdd6cb; }
+nav button[aria-pressed=true] { color:#ffda8e; box-shadow:inset 0 -2px #ffda8e; }
+.bar { display:grid; grid-template-columns:5em 1fr 6em 4em; align-items:center; gap:5px; font-size:13px; margin:9px 0; }
+.bar i,.bar u { display:block; height:7px; background:#ffffff14; border-radius:8px; }
+.bar u { background:#edc581; }
+.keep u { background:#83cdb0; }
+.bar strong,.bar span:last-of-type { text-align:right; }
+.bar strong { color:#ffda8e; }
 .filters { flex-wrap:wrap; gap:8px; margin:14px 0; }
 .filters div { display:flex; gap:5px; }
 section { background:#143b31; padding:14px; border-radius:12px; margin:10px 0; }

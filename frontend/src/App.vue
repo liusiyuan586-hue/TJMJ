@@ -516,6 +516,7 @@ import HistoryPanel from './components/HistoryPanel.vue';
 import StatsPanel from './components/StatsPanel.vue';
 import { beginReplay, frame, finishReplay } from '../../server/replay.js';
 import { saveReplay } from './history.js';
+import { responseSample } from './playStyle.js';
 import { reactive, ref, onMounted, watch, nextTick } from 'vue';
 import { initTiles, determineDealPosition } from './utils/mjLogic.js';
 import { calculateWang } from './core/constants.js';
@@ -984,7 +985,7 @@ const animateEmoji = (from, to, icon) => {
 };
 
 const actionState = reactive({
-  isWaiting: false, targetTile: null, sourceIndex: -1,
+  isWaiting: false, targetTile: null, sourceIndex: -1, robGang: false,
   canChi: false, chiCombinations: [], canPeng: false, canGang: false, canHu: false,
   canTing: false,
 });
@@ -998,6 +999,7 @@ let singleConsecutiveGangCount = [0, 0, 0, 0];
 
 const clearActionState = () => {
   actionState.isWaiting = false;
+  actionState.robGang = false;
   actionState.targetTile = null;
   actionState.sourceIndex = -1;
   actionState.canChi = false;
@@ -1681,6 +1683,7 @@ const setupNetworkListeners = () => {
   });
 
   on('game_start', (msg) => {
+    localResponses = [];
     gameState.showdownHands = null;
     bubbles.value = [];
     nextRoundReady.value = [];
@@ -1791,6 +1794,7 @@ const setupNetworkListeners = () => {
   });
 
   on('action_prompt', (msg) => {
+    actionState.robGang = !!msg.robGang;
     actionState.sourceIndex = msg.fromPlayer;
     actionState.targetTile = msg.targetTile;
     actionState.canHu = msg.canHu;
@@ -1826,7 +1830,7 @@ const setupNetworkListeners = () => {
 
   // 多人确认进度
 
-  on('replay_saved', ({ replay, seat }) => saveReplay(replay, seat));
+  on('replay_saved', ({ replay, seat }) => saveReplay(replay, seat, localResponses));
   on('round_end', (msg) => {
     gangDrawChoice.active = false;
     gangDrawWaiting.active = false;
@@ -1948,13 +1952,20 @@ const startNextRoundFromShowdown = () => {
 };
 
 let singleReplay = null;
+let localResponses = [];
+function rememberResponse(action, combo) {
+  if (tuoguan.value || gameMode.value === 'spectate' || gameState.gamePhase !== 'PLAYING') return;
+  const sample = responseSample(gameState, actionState, mySeat(), action, combo);
+  if (sample) localResponses.push(sample);
+}
 const note = (...args) => frame(singleReplay, gameState, ...args);
 const finishSingle = result => {
   const replay = finishReplay(singleReplay, gameState, result);
-  if (replay) saveReplay(replay, 0);
+  if (replay) saveReplay(replay, 0, localResponses);
 };
 
 const startRound = () => {
+  localResponses = [];
   actionState.isWaiting = false;
   actionState.targetTile = null;
   actionState.canChi = actionState.canPeng = actionState.canGang = actionState.canHu = false;
@@ -2512,6 +2523,7 @@ const resolveNextSingleIntercept = () => {
 };
 
 const promptPlayerAction = (sourceIndex, targetTile, actions) => {
+  actionState.robGang = !!singleInterceptFallback;
   actionState.sourceIndex = sourceIndex;
   actionState.targetTile = targetTile;
   actionState.canHu = !!actions.canHu;
@@ -2580,6 +2592,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
 
 const handlePeng = () => {
   if (!actionState.canPeng) return;
+  rememberResponse('peng');
   const target = actionState.targetTile;
   const sourceIndex = actionState.sourceIndex;
   clearActionState();
@@ -2636,6 +2649,7 @@ const handleChi = () => {
 
 const handleChiWithCombo = (combo) => {
   if (!actionState.canChi || !combo) return;
+  rememberResponse('chi', combo);
   const target = actionState.targetTile;
   const sourceIndex = actionState.sourceIndex;
   clearActionState();
@@ -2676,6 +2690,7 @@ const checkRobGang = (gangPlayerIndex, gangTile) => {
 
 const handleGang = () => {
   if (!actionState.canGang) return;
+  rememberResponse('gang');
   const isDiscardGang = actionState.isWaiting && actionState.targetTile != null;
   const targetTile = actionState.targetTile;
   clearActionState();
@@ -2705,6 +2720,7 @@ const handleGang = () => {
 
 const passAction = () => {
   if (!actionState.isWaiting) return;
+  rememberResponse('pass');
   clearActionState();
   if (gameMode.value === 'multi') { multiPass(); return; }
   note('pass', 0);
@@ -2910,6 +2926,7 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
 
 const handleHu = () => {
   if (!actionState.canHu && !(isMyTurn() && gameState.handTiles.length % 3 === 2)) return;
+  if (!gameState.pendingDiHuChoice) rememberResponse('hu');
 
   if (gameMode.value === 'multi') {
     clearActionState();

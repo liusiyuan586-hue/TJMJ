@@ -7,6 +7,7 @@ import { RuleChecker } from '../../game/RuleChecker.js';
 import { calculateWang } from '../../game/constants.js';
 import { NpcStrategy } from '../../../frontend/src/ai/NpcStrategy.js';
 import { canDiscardLockedTile } from '../../../frontend/src/core/lockedDiscard.js';
+import { responseSample } from '../../../frontend/src/playStyle.js';
 
 // Run the actual single-player controller; browser effects and timers are stubbed.
 const appSource = readFileSync(new URL('../../../frontend/src/App.vue', import.meta.url), 'utf8')
@@ -32,7 +33,8 @@ export function makeGame({ hand = waitingHand, dealer = 0, diTile = 38, strategy
   while (deck.length < 108) deck.push(diTile);
   const noop = () => {};
   const context = createContext({
-    beginReplay, frame, finishReplay, saveReplay: (record, seat) => saved.push({ record, seat }),
+    beginReplay, frame, finishReplay, responseSample,
+    saveReplay: (record, seat, responses) => saved.push({ record, seat, responses }),
     reactive: value => value, ref: value => ({ value }), watch: noop, onMounted: noop,
     window: { addEventListener: noop }, navigator: { maxTouchPoints: 0 },
     localStorage: { getItem: () => null }, console: { log: noop }, alert: noop,

@@ -32,10 +32,10 @@ async function transaction(mode, run) {
   });
 }
 
-export async function saveReplay(replay, seat) {
+export async function saveReplay(replay, seat, responses = []) {
   try {
     // Serialize Vue proxies before IndexedDB structured cloning.
-    const row = JSON.parse(JSON.stringify({ ...summary(replay), seat, replay }));
+    const row = JSON.parse(JSON.stringify({ ...summary(replay), seat, replay, responses }));
     await transaction('readwrite', store => {
       store.put(row);
       const keys = store.index('ended').getAllKeys();
