@@ -86,6 +86,11 @@
   font: 400 clamp(15px,1.2vw,22px) SimSun, serif;
 }
 .mode-actions, .difficulty-select { display: grid; gap: clamp(10px,1.6vh,20px); }
+.record-actions { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; grid-column:1/-1; }
+.record-actions .mode-btn { justify-content:center; gap:9px; padding-inline:4px; }
+.record-actions .mode-btn img { width:20px; }
+.record-actions svg { color:var(--brass); }
+.record-actions .mode-copy strong { font-size:clamp(15px,1.25vw,22px); letter-spacing:.05em; }
 .mode-btn, .difficulty-btn {
   position: relative;
   display: flex;

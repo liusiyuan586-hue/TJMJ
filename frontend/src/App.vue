@@ -80,11 +80,19 @@
                 <span class="mode-copy"><strong>{{ mode.name }}</strong><small>{{ mode.hint }}</small></span>
                 <span class="mode-arrow" aria-hidden="true">→</span>
               </button>
-              <button class="mode-btn" @click="showHistory = true">
-                <img alt="红中" :src="BASE + 'images/red-dragon.svg'" />
-                <span class="mode-copy"><strong>对局记录</strong><small>查看战绩 · 逐步回放</small></span>
-                <span class="mode-arrow">→</span>
-              </button>
+              <div class="record-actions">
+                <button class="mode-btn" @click="showHistory = true">
+                  <img alt="" :src="BASE + 'images/red-dragon.svg'" />
+                  <span class="mode-copy"><strong>对局记录</strong><small>逐步回放</small></span>
+                </button>
+                <button class="mode-btn" @click="showStats = true">
+                  <svg viewBox="0 0 24 24" width="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M4 19v-5m7 5V10m7 9v-7M3 9l7-6 5 3 6-4" />
+                  </svg>
+                  <span class="mode-copy"><strong>我的数据</strong><small>战绩与趋势</small></span>
+                </button>
+              </div>
+              <StatsPanel v-if="showStats" @close="showStats = false" />
             </div>
             <div class="difficulty-select" v-else>
               <div class="difficulty-title">选择 NPC 难度</div>
@@ -505,6 +513,7 @@
 
 <script setup>
 import HistoryPanel from './components/HistoryPanel.vue';
+import StatsPanel from './components/StatsPanel.vue';
 import { beginReplay, frame, finishReplay } from '../../server/replay.js';
 import { saveReplay } from './history.js';
 import { reactive, ref, onMounted, watch, nextTick } from 'vue';
@@ -519,6 +528,7 @@ import { connect, send, on, off, netState, disconnect, netLatency, setReconnectE
 import AgoraRTC from 'agora-rtc-sdk-ng';
 
 const showHistory = ref(false);
+const showStats = ref(false);
 
 // 【核心解法】动态读取环境路径，彻底消灭 404！
 const BASE = import.meta.env.BASE_URL;
