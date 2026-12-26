@@ -34,3 +34,12 @@ JSONL 每行是一次自主出牌，version 为 1。profile 是按浏览器生�
     npm --prefix frontend run build
 
 自动化测试用模拟 REST 响应检查压缩、读写和参与者过滤，不能取代实际 Supabase 权限与 Railway 部署验收。
+
+## 四客户端联机验收
+
+启动独立的测试服务后，使用下列命令让四个 WebSocket 客户端在随机发牌的房间内实际打完一局。脚本只使用客户端可见的手牌和公共状态，所有出牌均标为自动操作。第二条命令放弃所有胡牌机会以验证流局。
+
+    node server/tools/test-replay-live.mjs ws://127.0.0.1:8080
+    node server/tools/test-replay-live.mjs ws://127.0.0.1:8080 --draw
+
+云端验收将地址换成测试服务的 WSS 地址并加上 --cloud。脚本会用新连接读取列表、逐座比对牌谱，并验证无关浏览器无法查询记录。每次运行会产生一局真实记录，使用一次性随机凭证，不会修改其他对局。
