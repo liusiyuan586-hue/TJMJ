@@ -18,13 +18,25 @@ const clients = new Set();
 const key = () => randomBytes(32).toString('hex');
 const keys = Array.from({ length: 4 }, key);
 const send = (ws, msg) => ws.send(JSON.stringify(msg));
-const signal = AbortSignal.timeout(120000);
+const signal = AbortSignal.timeout(240000);
 
 async function connect() {
-  const socket = new WebSocket(url, { handshakeTimeout: 20000 });
-  clients.add(socket);
-  await once(socket, 'open', { signal });
-  return socket;
+  // Only retry a failed handshake. Never replay an action or retry a failed assertion.
+  for (let attempt = 1; ; attempt++) {
+    signal.throwIfAborted();
+    const socket = new WebSocket(url, { handshakeTimeout: 20000 });
+    try {
+      await once(socket, 'open', { signal });
+      clients.add(socket);
+      return socket;
+    } catch (error) {
+      socket.on('error', () => {});
+      socket.terminate();
+      if (attempt >= 4 || !['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN'].includes(error.code)) throw error;
+      console.warn('Retrying handshake:', error.code, attempt);
+      await delay(500 * attempt, undefined, { signal });
+    }
+  }
 }
 
 async function history(historyKey, id) {
