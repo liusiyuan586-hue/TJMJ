@@ -401,10 +401,37 @@ button.tile[aria-pressed=true] { outline:2px solid var(--red); outline-offset:3p
 #winner-score { display:inline-block; }
 input[type=search] { width:min(100%,17rem); background:var(--white); color:var(--pine); font:inherit; padding:.65rem 1rem; border-radius:var(--frame); border:1px solid var(--sage); }
 #lookup { margin:1rem 0; }
-#reader { width:min(95%, 50rem); max-height:85svh; border:none; border-radius:var(--frame); background:var(--paper); color:var(--ink); padding:1.25rem; }
+#reader { width:min(95%, 52rem); height:88dvh; max-height:95dvh; border:none; border-radius:1rem; background:var(--paper); color:var(--ink); padding:0; overflow:hidden; box-shadow:0 18px 70px #10291f55; }
+#reader[open] { display:flex; flex-direction:column; }
 #reader::backdrop { background:#10291f99; }
-#reader pre { white-space:pre-wrap; overflow-wrap:anywhere; font:1rem/1.8 var(--sans); max-height:64svh; overflow:auto; }
-.reader-bar a { color:var(--red); margin-left:auto; }
+.reader-bar { padding:.7rem 1.25rem; background:var(--pine); color:var(--white); font-size:.95rem; }
+.reader-bar .close-menu { background:#ffffff16; width:2.25rem; height:2.25rem; }
+.reader-tools { display:flex; padding:0 .8rem; border-bottom:1px solid var(--line); }
+.reader-tools button { border:0; background:none; color:var(--pine); padding:.65rem 1rem; font-size:.92rem; font-weight:600; }
+.reader-tools button:hover,.reader-tools button:focus-visible { color:var(--red); background:var(--wash); }
+#rules-body { flex:1; overflow:auto; overscroll-behavior:contain; padding:clamp(1rem,4vw,3rem); line-height:1.88; overflow-wrap:anywhere; }
+#rules-body h1 { font-size:clamp(1.5rem,4vw,2.05rem); line-height:1.4; margin-bottom:1rem; }
+#rules-body h2 { font-size:1.27rem; margin:1.75rem 0 .7rem; padding-left:.65rem; border-left:4px solid var(--red); line-height:1.45; }
+#rules-body h3 { color:var(--red); margin:1.3rem 0 .45rem; font-size:1.07rem; }
+#rules-body :is(h1,h2):focus { outline:none; }
+#rules-body p { margin:.7rem 0; }
+#rules-body blockquote { margin:0; color:var(--muted); font-size:.92rem; }
+#rules-body hr { margin:2rem 0; border:0; border-top:1px solid var(--line); }
+#rules-body :is(ul,ol) { padding-left:1.65rem; }
+#rules-body li { margin:.3rem 0; }
+#rules-body li::marker { color:var(--red); font-weight:600; }
+#rules-body .rule-index { columns:2; column-gap:3rem; }
+#rules-body .rule-index li { break-inside:avoid; margin:0; border-bottom:1px solid var(--line); }
+.rule-index a { display:block; padding:.42rem .15rem; }
+.rule-index a:hover,#reader-name + a,.terms-grid .read-rules { color:var(--red); text-decoration:underline; text-underline-offset:.23em; }
+#rules-body pre { padding:1rem; border-radius:.6rem; white-space:pre-wrap; background:var(--wash); font:inherit; }
+#rules-body code { font-family:var(--sans); background:var(--wash); }
+.rule-table { overflow:auto; margin:1rem 0; border-radius:.55rem; }
+.rule-table table { border-collapse:collapse; width:100%; font-size:.94rem; background:var(--white); line-height:1.6; }
+.rule-table :is(th,td) { padding:.65rem .9rem; min-width:6em; text-align:left; vertical-align:top; }
+.rule-table th { background:var(--pine); color:var(--white); }
+.rule-table tr:nth-child(even) { background:var(--wash); }
+#reader-name + a { color:var(--gold); margin-left:auto; font-size:.88rem; text-decoration:none; }
 .backup .hero-image { mask-image:linear-gradient(90deg,transparent 32%,black 58%); }
 .hero-image,.drift { transition:translate .45s ease-out; }
 
@@ -460,7 +487,10 @@ input[type=search] { width:min(100%,17rem); background:var(--white); color:var(-
   .rank-picker { grid-template-columns:repeat(5,minmax(0,1fr)); }
   .rank-picker button,.segments button { min-height:44px; }
   .action { padding-inline:.7rem; }
-  #reader { padding:.8rem; }
+  #reader { height:94dvh; }
+  #rules-body .rule-index { columns:1; }
+  .reader-bar { padding:.5rem .7rem; font-size:.85rem; }
+  .reader-tools button { flex:1; padding:.6rem .2rem; }
   .filters button { padding-inline:.36rem; }
 }
 @media(prefers-reduced-motion:reduce) {

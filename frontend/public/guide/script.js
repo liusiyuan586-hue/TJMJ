@@ -269,22 +269,70 @@ $('#lookup').oninput = event => {
 };
 
 const reader = $('#reader');
+const rulesBody = $('#rules-body');
+const ruleSections = new Map();
+
+function renderRules(markdown) {
+  // 只读取本站规则。禁用原始 HTML 和图片，仅保留文档内的目录链接。
+  const parser = new marked.Marked({ renderer: {
+    html: () => '',
+    image: () => '',
+    link({ href, tokens }) {
+      const label = this.parser.parseInline(tokens);
+      return /^#[\w\u4e00-\u9fff-]+$/.test(href) ? '<a href="' + href + '">' + label + '</a>' : label;
+    },
+  } });
+  rulesBody.innerHTML = parser.parse(markdown);
+  ruleSections.clear();
+  for (const heading of rulesBody.querySelectorAll('h1,h2')) {
+    const title = heading.textContent.trim();
+    const key = title.split(/\s/)[0].replace(/\.$/, '');
+    heading.tabIndex = -1;
+    ruleSections.set(key, heading);
+  }
+  ruleSections.get('目录').nextElementSibling.classList.add('rule-index');
+  for (const table of rulesBody.querySelectorAll('table')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'rule-table';
+    table.before(wrap);
+    wrap.append(table);
+  }
+}
+
+function jumpToRule(key) {
+  const heading = ruleSections.get(key);
+  if (!heading) return;
+  heading.focus({preventScroll:true});
+  rulesBody.scrollTop += heading.getBoundingClientRect().top - rulesBody.getBoundingClientRect().top - 20;
+}
+
+reader.addEventListener('click', event => {
+  const target = event.target.closest('[data-jump], .rule-index a');
+  if (!target) return;
+  event.preventDefault();
+  jumpToRule(target.dataset.jump || target.hash.slice(1).split('-')[0]);
+});
+
+let rulesRequest;
 document.addEventListener('click', async event => {
   const link = event.target.closest('.read-rules');
   if (!link || event.ctrlKey || event.metaKey || event.shiftKey || location.protocol === 'file:') return;
   event.preventDefault();
-  const pre = reader.querySelector('pre');
   reader.showModal();
-  pre.scrollTop = 0;
-  if (pre.textContent) return;
-  pre.textContent = '正在读取规则…';
+  rulesBody.scrollTop = 0;
   try {
-    const response = await fetch(link.href);
-    if (!response.ok) throw Error();
-    pre.textContent = await response.text();
+    if (!rulesRequest) {
+      rulesBody.textContent = '正在读取规则…';
+      rulesRequest = fetch(reader.querySelector('[download]').href).then(response => {
+        if (!response.ok) throw Error();
+        return response.text();
+      }).then(renderRules);
+    }
+    await rulesRequest;
+    if (reader.open && link.dataset.section) jumpToRule(link.dataset.section);
   } catch {
-    pre.textContent = '暂时无法读取，请下载原文。';
-    reader.addEventListener('close', () => pre.textContent = '', {once:true});
+    rulesRequest = null;
+    rulesBody.textContent = '暂时无法读取，请下载原文。';
   }
 });
 

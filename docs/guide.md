@@ -2,13 +2,13 @@
 
 ## 运行与发布
 
-从仓库根目录执行 `npm run dev --prefix frontend`，在终端给出的本地地址后加 `/TJMJ/guide/`。直接打开 `frontend/public/guide/index.html` 也可操作图鉴，file 协议下查看原文会直接打开 Markdown 文件。HTTP 模式提供可滚动的原文对话框和下载按钮。
+从仓库根目录执行 `npm run dev --prefix frontend`，在终端给出的本地地址后加 `/TJMJ/guide/`。直接打开 `frontend/public/guide/index.html` 也可操作图鉴，file 协议下查看原文会直接打开 Markdown 文件。HTTP 模式提供带章节跳转和原文下载的 Markdown 阅读器。
 
 执行 `npm run build --prefix frontend` 后检查 `frontend/dist/guide/`。Vite 的 base 为 `/TJMJ/`，public 目录原样复制，图片、脚本和规则均通过相对路径读取。现有 deploy.yml 在 main 推送或手动触发后上传 frontend/dist。静态文件没有 Vite 内容哈希，修改脚本或样式时更新 index.html 中对应的版本参数，换主图时使用新文件名。
 
 ## 文件与设计
 
-- `frontend/public/guide/index.html` 保留六个导航入口、正文、牌例和无脚本兜底。完整规则沿用 rules-v1.md，与仓库根文档仅开头 Markdown 换行写法不同。
+- `frontend/public/guide/index.html` 保留六个导航入口、正文、牌例和无脚本兜底。完整规则沿用 rules-v1.md，与仓库根文档保持一致，更新时同步复制并更新资源版本号。阅读器使用本地 vendor/marked 中的 marked 15.0.12，禁用原始 HTML、图片和外部链接。
 - `styles.css` 顶部集中定义纸色、松绿、朱砂、浅金、字体、圆角、间距、内容宽度和缓动。正文使用本地黑体，标题使用本地宋体。首屏为全宽静物和独立浮牌，手机改用上文下图。教学区沿用相同网格，深绿用于翻地和手牌。
 - `assets/river.webp` 与 `assets/river-small.webp` 是依据方案 A 新制的无界面静物图。山水和牌桌在同一张图上，浮牌独立运动。主图失败时回退到原图 mahjong-table.webp。图鉴使用 assets/tiles 的 27 张原有牌面。
 - `script.js` 管理导航、认牌、定王、阶段切换、扎鸟、术语、阅读与视差。首屏进入定王区后复用随机翻地，手动选择会取消待执行的自动翻牌。流程由读者控制，不自动播放。

@@ -445,7 +445,7 @@
           <button v-else class="action-btn chi" :class="{ 'active': actionState.canChi }" @click="handleChi">吃</button>
           <button class="action-btn peng" :class="{ 'active': actionState.canPeng }" @click="handlePeng">碰</button>
           <button class="action-btn gang" :class="{ 'active': actionState.canGang }" @click="handleGang">杠</button>
-          <button class="action-btn hu" :class="{ 'active': actionState.canHu || (isMyTurn() && gameState.handTiles.length % 3 === 2) }" @click="handleHu">胡</button>
+          <button class="action-btn hu" :class="{ 'active': canDeclareHu() }" :disabled="!canDeclareHu()" @click="handleHu">胡</button>
           <button class="action-btn ting" v-if="actionState.canTing" :class="{ 'active': actionState.canTing }" @click="handleTing">听</button>
           <button class="action-btn sort active" @click="sortHandTiles" title="一键理牌；也可以直接拖动手牌自由排序">理</button>
           <button class="action-btn tuo" :class="{ 'active': tuoguan }" @click="toggleTuoguan" title="托管自动出牌">托</button>
@@ -984,6 +984,16 @@ let singleHandLocks = [null, null, null, null];
 let singleForcedDiscardTiles = [null, null, null, null];
 // 吃碰后尚未出牌时，胡牌仍来自他人的弃牌，按抓炮资格与付款来源复核。
 let singleClaimedDiscards = [null, null, null, null];
+const singlePassedHu = Array.from({ length: 4 }, () => new Set());
+const claimedHuBlocked = ref(false);
+const canDeclareHu = () => actionState.canHu ||
+  (!claimedHuBlocked.value && isMyTurn() && gameState.handTiles.length % 3 === 2);
+const declineDiscardHu = () => {
+  if (gameMode.value === 'single' && actionState.isWaiting && !actionState.robGang
+    && actionState.canHu && actionState.targetTile != null) {
+    singlePassedHu[0].add(actionState.targetTile);
+  }
+};
 let singleGangFlowerPlayer = -1;
 let singleConsecutiveGangCount = [0, 0, 0, 0];
 
@@ -1673,6 +1683,7 @@ const setupNetworkListeners = () => {
   });
 
   on('game_start', (msg) => {
+    claimedHuBlocked.value = false;
     localResponses = [];
     gameState.showdownHands = null;
     bubbles.value = [];
@@ -1710,6 +1721,7 @@ const setupNetworkListeners = () => {
   });
 
   on('game_state', (msg) => {
+    claimedHuBlocked.value = !!msg.claimedHuBlocked;
     gameState.currentPlayerIndex = msg.currentPlayer;
     gameState.discards = msg.discards || [];
     gameState.exposed = msg.exposed || [[],[],[],[]];
@@ -1965,6 +1977,8 @@ const startRound = () => {
   singleHandLocks = [null, null, null, null];
   singleForcedDiscardTiles = [null, null, null, null];
   singleClaimedDiscards = [null, null, null, null];
+  singlePassedHu.forEach(tiles => tiles.clear());
+  claimedHuBlocked.value = false;
   singleGangFlowerPlayer = -1;
   singleConsecutiveGangCount = [0, 0, 0, 0];
 
@@ -2120,6 +2134,8 @@ const startSingleGangReplacement = (playerIndex, gangType) => {
   animateDice([d1, d2], attempts, () => {
     if (gameState.gamePhase !== 'PLAYING') return;
     singleClaimedDiscards[playerIndex] = null;
+    singlePassedHu[playerIndex].clear();
+    if (playerIndex === 0) claimedHuBlocked.value = false;
     if (playerIndex === 0) {
       gameState.handTiles.push(replacementTile);
       singleForcedDiscardTiles[playerIndex] = replacementTile;
@@ -2146,6 +2162,8 @@ const drawTile = (playerIndex) => {
   const newTile = physicalDraw();
   if (newTile == null) { finishSingleDrawRound(); return; }
   singleClaimedDiscards[playerIndex] = null;
+  singlePassedHu[playerIndex].clear();
+  if (playerIndex === 0) claimedHuBlocked.value = false;
   if (playerIndex === 0) {
     clearActionState();
     gameState.handTiles.push(newTile);
@@ -2330,6 +2348,7 @@ const playTile = (index, source = 'human') => {
   }
   singleForcedDiscardTiles[0] = null;
   singleClaimedDiscards[0] = null;
+  claimedHuBlocked.value = false;
   if (singleGangFlowerPlayer === 0) {
     singleGangFlowerPlayer = -1;
     singleConsecutiveGangCount[0] = 0;
@@ -2406,7 +2425,8 @@ const npcPlayPhase = (playerIndex) => {
       allowEarthHu: !claimedDiscard,
       winningTile: claimedDiscard?.tile,
     });
-    if (huResult.canHu && (!claimedDiscard || huResult.canCatchCannon)) {
+    if (huResult.canHu && (!claimedDiscard ||
+      HuCalculator.canWinDiscard(huResult, false, singlePassedHu[playerIndex], claimedDiscard.tile))) {
       finalizeHu(playerIndex, huResult, !claimedDiscard,
         claimedDiscard?.fromPlayer ?? -1, claimedDiscard?.tile ?? hand[hand.length - 1]);
       return;
@@ -2464,7 +2484,7 @@ const handleTileDiscarded = (sourceIndex, targetTile) => {
     const huCheck = checkSinglePlayerHu(p, [...hand, targetTile], { allowEarthHu: false });
     // 报听/开杠后可胡原听口；未锁定时仍须满足 canCatchCannon。
     const locked = !!singleHandLocks[p];
-    const canHu = huCheck.canHu && (huCheck.canCatchCannon || locked);
+    const canHu = HuCalculator.canWinDiscard(huCheck, locked, singlePassedHu[p], targetTile);
     const canGang = !locked && RuleChecker.canMingGang(hand, targetTile, gameState.wangTile, gameState.exposed[p] || []);
     const canPeng = !locked && RuleChecker.canPeng(hand, targetTile);
     let chiCombinations = [];
@@ -2583,6 +2603,7 @@ const executeNpcAction = (npcIndex, actionType, targetTile, discarderIndex = -1)
 const handlePeng = () => {
   if (!actionState.canPeng) return;
   rememberResponse('peng');
+  declineDiscardHu();
   const target = actionState.targetTile;
   const sourceIndex = actionState.sourceIndex;
   clearActionState();
@@ -2598,6 +2619,7 @@ const handlePeng = () => {
   gameState.discards.pop();
   gameState.exposed[0].push({ type: 'peng', tiles: [target, target, target] });
   singleClaimedDiscards[0] = { tile: target, fromPlayer: sourceIndex };
+  claimedHuBlocked.value = singlePassedHu[0].has(target);
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
@@ -2640,6 +2662,7 @@ const handleChi = () => {
 const handleChiWithCombo = (combo) => {
   if (!actionState.canChi || !combo) return;
   rememberResponse('chi', combo);
+  declineDiscardHu();
   const target = actionState.targetTile;
   const sourceIndex = actionState.sourceIndex;
   clearActionState();
@@ -2655,6 +2678,7 @@ const handleChiWithCombo = (combo) => {
   gameState.discards.pop();
   gameState.exposed[0].push({ type: 'chi', tiles: [combo[0], target, combo[1]].sort((a,b)=>a-b) });
   singleClaimedDiscards[0] = { tile: target, fromPlayer: sourceIndex };
+  claimedHuBlocked.value = singlePassedHu[0].has(target);
   singleInterceptQueue = [];
   singleInterceptFallback = null;
   gameState.currentPlayerIndex = 0;
@@ -2681,6 +2705,7 @@ const checkRobGang = (gangPlayerIndex, gangTile) => {
 const handleGang = () => {
   if (!actionState.canGang) return;
   rememberResponse('gang');
+  declineDiscardHu();
   const isDiscardGang = actionState.isWaiting && actionState.targetTile != null;
   const targetTile = actionState.targetTile;
   clearActionState();
@@ -2711,6 +2736,7 @@ const handleGang = () => {
 const passAction = () => {
   if (!actionState.isWaiting) return;
   rememberResponse('pass');
+  declineDiscardHu();
   clearActionState();
   if (gameMode.value === 'multi') { multiPass(); return; }
   note('pass', 0);
@@ -2797,7 +2823,9 @@ const executePlayerHu = (handToCheck, isSelfDraw, discarderIndex = -1) => {
     winningTile: claimedDiscard?.tile,
   });
 
-  if (!result.canHu || (!isSelfDraw && !result.canCatchCannon)) {
+  const winTile = claimedDiscard?.tile ?? handToCheck[handToCheck.length - 1];
+  if (!result.canHu || (!isSelfDraw && !singleInterceptFallback &&
+    !HuCalculator.canWinDiscard(result, singleHandLocks[0], singlePassedHu[0], winTile))) {
     handleZhaHu(0);
     return false;
   }
@@ -2808,7 +2836,6 @@ const executePlayerHu = (handToCheck, isSelfDraw, discarderIndex = -1) => {
     return;
   }
 
-  const winTile = claimedDiscard?.tile ?? handToCheck[handToCheck.length - 1];
   finalizeHu(0, result, isSelfDraw, discarderIndex, winTile);
   return true;
 };
@@ -2915,7 +2942,7 @@ const finalizeHu = (playerIndex, huResult, isSelfDraw, sourceDiscarderIndex = -1
 };
 
 const handleHu = () => {
-  if (!actionState.canHu && !(isMyTurn() && gameState.handTiles.length % 3 === 2)) return;
+  if (!canDeclareHu()) return;
   if (!gameState.pendingDiHuChoice) rememberResponse('hu');
 
   if (gameMode.value === 'multi') {

@@ -11,10 +11,11 @@
   <meta property="og:description" content="从三门花色到扎鸟计分，用牌例读懂桃江麻将。">
   <meta property="og:image" content="assets/river.webp">
   <link rel="icon" type="image/png" href="assets/tiles/wan-1.png">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
   <noscript><style>.flow-body [hidden]{display:block!important}.flow-tabs,.actions,.menu-toggle,#lookup,#shuffle,#draw{display:none}.nav-download{display:inline-flex;margin-left:auto}</style></noscript>
   <script src="patterns.js?v=3" defer></script>
-  <script src="script.js?v=3" defer></script>
+  <script src="vendor/marked/marked.min.js?v=15.0.12" defer></script>
+  <script src="script.js?v=4" defer></script>
   <script src="atlas.js?v=3" defer></script>
 </head>
 <body id="top">
@@ -32,7 +33,7 @@
         <a href="#patterns">特殊牌型</a>
         <a href="#scoring">扎鸟与计分</a>
       </nav>
-      <a class="nav-download read-rules" href="rules-v1.md" target="_blank">完整规则</a>
+      <a class="nav-download read-rules" href="rules-v1.md?v=4" target="_blank">完整规则</a>
       <button type="button" class="menu-toggle" aria-label="打开菜单" aria-controls="mobile-menu" aria-expanded="false">
         <span></span><span></span>
       </button>
@@ -50,12 +51,13 @@
         <a href="#round">一局流程</a>
         <a href="#patterns">特殊牌型</a>
         <a href="#scoring">扎鸟与计分</a>
-      <a href="rules-v1.md" class="read-rules" target="_blank">完整规则</a>
+      <a href="rules-v1.md?v=4" class="read-rules" target="_blank">完整规则</a>
     </nav>
   </dialog>
   <dialog id="reader" aria-labelledby="reader-name">
-    <div class="reader-bar"><strong id="reader-name">完整规则 · v1.0</strong><a href="rules-v1.md" download="桃江麻将完整规则说明-v1.0.md">下载原文 ↓</a><form method="dialog"><button class="close-menu" aria-label="关闭规则">×</button></form></div>
-    <pre tabindex="0"></pre>
+    <div class="reader-bar"><strong id="reader-name">完整规则 · v1.0</strong><a href="rules-v1.md?v=4" download="桃江麻将完整规则说明-v1.0.md">下载原文 ↓</a><form method="dialog"><button class="close-menu" aria-label="关闭规则">×</button></form></div>
+    <div class="reader-tools" aria-label="规则导航"><button data-jump="目录">目录</button><button data-jump="11.5">过胡</button><button data-jump="7.3">杠牌</button><button data-jump="16.2">计分</button></div>
+    <article id="rules-body" tabindex="0" aria-label="规则正文"></article>
   </dialog>
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
@@ -219,7 +221,7 @@
           <p>同样是十四张牌，有的要看花色，有的要数对子。选一副牌，拆开看它为什么能胡。</p>
         </div>
         <div id="atlas" class="reveal">
-          <p>碰碰胡要凑齐四组刻子或杠子和一对将。若全是同一门花色，还能加上清一色。两项各 2 番，合计 4 番。<a href="rules-v1.md" class="read-rules">查看完整规则</a></p>
+          <p>碰碰胡要凑齐四组刻子或杠子和一对将。若全是同一门花色，还能加上清一色。两项各 2 番，合计 4 番。<a href="rules-v1.md?v=4" class="read-rules">查看完整规则</a></p>
         </div>
       </div>
     </section>
@@ -278,6 +280,7 @@
         </div>
         <div class="term-list reveal">
           <details><summary>什么是听牌？</summary><p>手牌已经接近成型，再来某一张就能胡。能让这副手牌胡牌的牌，叫胡张。</p></details>
+          <details><summary>过胡后，别人再打同一张牌能胡吗？</summary><p>能胡三万却选择了过，在自己下次摸牌前，谁再打三万都不能胡。其他听口仍可胡。吃碰不解禁，自己摸到三万可以自摸。<a class="read-rules" data-section="11.5" href="rules-v1.md?v=4">查看过胡牌例 →</a></p></details>
           <details><summary>自摸和抓炮怎么区分？</summary><p>自己从牌墙摸到胡张是自摸，普通自摸由其他三家分别付分。用别人打出的牌胡是抓炮，普通抓炮由出牌者付分。</p></details>
           <details><summary>什么是硬庄？</summary><p>胡牌时没有用王代替其他牌，包括全无王、或王都按原牌使用的情形。具体特殊牌型按项目规则判定。</p></details>
           <details><summary>哪些牌算副露？</summary><p>吃、碰和明杠会形成公开牌组。暗杠的牌面不公开，但也作为已完成的组合计入牌型。</p></details>
@@ -294,8 +297,8 @@
         <p>依据 TJMJ 项目的《桃江麻将完整规则说明 v1.0》整理。</p>
       </div>
       <div class="footer-actions">
-        <a href="rules-v1.md" class="read-rules">查看原文</a>
-        <a href="rules-v1.md" class="button button-gold" download="桃江麻将完整规则说明-v1.0.md">下载完整规则</a>
+        <a href="rules-v1.md?v=4" class="read-rules">查看原文</a>
+        <a href="rules-v1.md?v=4" class="button button-gold" download="桃江麻将完整规则说明-v1.0.md">下载完整规则</a>
         <a class="top-link" href="#top">回到页首</a>
       </div>
     </div>

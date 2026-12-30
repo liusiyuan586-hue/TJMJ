@@ -40,6 +40,7 @@ export class GameRoom {
     this.gangLocks = [null, null, null, null];
     this.lastDrawnTiles = [null, null, null, null];
     this.claimedDiscards = [null, null, null, null];
+    this.passedHu = Array.from({ length: 4 }, () => new Set());
     this.draggedEarthHu = [false, false, false, false];
     this.consecutiveGangCount = [0, 0, 0, 0];
     this.winContext = null;
@@ -176,6 +177,7 @@ export class GameRoom {
     this.gangLocks = [null, null, null, null];
     this.lastDrawnTiles = [null, null, null, null];
     this.claimedDiscards = [null, null, null, null];
+    this.passedHu.forEach(tiles => tiles.clear());
     this.draggedEarthHu = [false, false, false, false];
     this.consecutiveGangCount = [0, 0, 0, 0];
     this.winContext = null;
@@ -302,6 +304,7 @@ export class GameRoom {
     const tile = this.physicalDraw();
     this.hands[playerIndex].push(tile); // 不排序，保留玩家自定义顺序
     this.lastDrawnTiles[playerIndex] = tile;
+    this.passedHu[playerIndex].clear();
     this.claimedDiscards[playerIndex] = null;
     this.record('draw', playerIndex, tile);
     this.sendTo(playerIndex, { type: 'drew_tile', tile });
@@ -362,6 +365,10 @@ export class GameRoom {
         const claimedDiscard = !pa ? this.claimedDiscards[playerIndex] : null;
         const isDiscardHu = !!((pa && this.lastDiscard && !isRobGangHu) || claimedDiscard);
         const externalTile = isRobGangHu ? pa.robGang.tile : (claimedDiscard || this.lastDiscard)?.tile;
+        if (isDiscardHu && this.passedHu[playerIndex].has(externalTile)) {
+          this.sendTo(playerIndex, { type: 'error', message: '这张牌已过胡，摸牌后才能再胡' });
+          return;
+        }
         // 吃碰的牌已经进入副露，不能再加进手牌，也不能据此按自摸结算。
         const handToCheck = ((isDiscardHu && !claimedDiscard) || isRobGangHu)
           ? [...this.hands[playerIndex], externalTile]
@@ -384,7 +391,9 @@ export class GameRoom {
           huCheck = { ...huCheck, type: '地胡', score: 6, canDrag: false };
         }
         const wasPromptedForHu = !!claimedDiscard || !(isDiscardHu || isRobGangHu) || pa.actions.hu.includes(playerIndex);
-        const legalHu = huCheck.canHu && wasPromptedForHu && (isRobGangHu || !isDiscardHu || huCheck.canCatchCannon);
+        const legalHu = huCheck.canHu && wasPromptedForHu && (!isDiscardHu ||
+          HuCalculator.canWinDiscard(huCheck, this.tingLocks[playerIndex] || this.gangLocks[playerIndex],
+            this.passedHu[playerIndex], externalTile));
         if (!legalHu) {
           this.applyZhaHu(playerIndex);
           return;
@@ -481,7 +490,7 @@ export class GameRoom {
       const huCheck = this.checkPlayerHu(p, [...hand, targetTile], { discardWin: true });
       const locked = this.tingLocks[p] || this.gangLocks[p];
       // 报听/开杠前已经锁定的听口可抓炮；仍由 checkPlayerHu 保证只能胡锁定牌。
-      if (huCheck.canHu && (huCheck.canCatchCannon || locked)) actions.hu.push(p);
+      if (HuCalculator.canWinDiscard(huCheck, locked, this.passedHu[p], targetTile)) actions.hu.push(p);
       if (!locked && RuleChecker.canMingGang(hand, targetTile, this.wangTile, this.exposed[p])) actions.gang.push(p);
       if (!locked && RuleChecker.canPeng(hand, targetTile)) actions.peng.push(p);
       if (!locked && i === 1) {
@@ -572,6 +581,10 @@ export class GameRoom {
       return;
     }
 
+    // 无人胡牌时，点过、超时和改选吃碰杠都算放弃本次可胡的弃牌。
+    if (!pa.robGang && this.lastDiscard) {
+      for (const p of actions.hu) this.passedHu[p].add(this.lastDiscard.tile);
+    }
     const gangResult = nearest(actionResults.filter(r => r.action === 'gang' && actions.gang.includes(r.player)));
     if (gangResult) {
       this.executeGang(gangResult.player, this.lastDiscard.tile);
@@ -846,6 +859,7 @@ export class GameRoom {
         if (gangTile == null) { this.applyZhaHu(playerIndex); return; }
         this.pendingGangDraw = null;
         this.hands[playerIndex].push(tile);
+        this.passedHu[playerIndex].clear();
         this.executeAnGang(playerIndex, gangTile);
         return;
       }
@@ -916,6 +930,7 @@ export class GameRoom {
     if (!this.firstTurnTing[cp]) this.firstTurnOpportunity[cp] = false;
     this.hands[cp].push(tile); // 不排序，新牌留在最右侧
     this.lastDrawnTiles[cp] = tile;
+    this.passedHu[cp].clear();
     this.claimedDiscards[cp] = null;
     this.record('draw', cp, tile);
     this.sendTo(cp, { type: 'drew_tile', tile });
@@ -1097,6 +1112,7 @@ export class GameRoom {
         wallTiles: this.wallTiles,
         tileCounts: this.hands.map(h => h.length),
         hand: this.hands[i],
+        claimedHuBlocked: !!this.claimedDiscards[i] && this.passedHu[i].has(this.claimedDiscards[i].tile),
         scores: this.players.map(p => p.score),
         lastDiscard: this.lastDiscard,
         pendingActions: !!this.pendingActions,

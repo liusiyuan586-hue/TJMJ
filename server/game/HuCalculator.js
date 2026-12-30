@@ -26,6 +26,12 @@ const validTile = tile => Number.isInteger(tile)
 const groupTiles = groups => (groups || []).flatMap(group => group?.tiles || []);
 
 export class HuCalculator {
+  // 仅用于普通弃牌。锁牌听口已由调用方复核，三王及以上仍只能自摸。
+  static canWinDiscard(result, locked, passedTiles, tile) {
+    return result.canHu && !passedTiles.has(tile)
+      && (result.canCatchCannon || (!!locked && result.wangCount < 3));
+  }
+
   /**
    * 桃江麻将胡牌搜索。
    * options: exposedGroups, isFirstTurn, isDealer, luxurySevenPairs, fanTable
